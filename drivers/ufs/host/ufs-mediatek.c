@@ -2449,6 +2449,15 @@ skip_phy:
 	if (!hba)
 		goto out;
 
+	/*
+	 * YUNLUO: Disable runtime PM to workaround link resume failures.
+	 * Stock 5.10 has additional power control (ufs_mtk_ctrl_dev_pwr)
+	 * that mainline 7.0 doesn't have, causing resume hangs.
+	 * TODO: Port proper power sequencing from stock kernel.
+	 */
+	pm_runtime_forbid(&pdev->dev);
+	dev_info(&pdev->dev, "YUNLUO: UFS runtime PM disabled (workaround for resume failures)\n");
+
 	if (phy_node && phy_dev) {
 		host = ufshcd_get_variant(hba);
 		host->phy_dev = phy_dev;
