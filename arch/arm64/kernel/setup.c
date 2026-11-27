@@ -1239,6 +1239,31 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 				COMMAND_LINE_SIZE - strlen(boot_command_line) - 1);
 	}
 
+#ifdef CONFIG_YUNLUO_EMBEDDED_DTB
+	/*
+	 * YUNLUO (Redmi Pad, MT6789): LK always hands us its Android FDT.
+	 * Override it with our embedded mt8781-yunluo.dtb.  This block must
+	 * stay AFTER the XAGA override above: this tree applies the xaga
+	 * override unconditionally, and the yunluo build has to win.
+	 */
+	{
+		extern char _binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start[];
+		extern char _binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_end[];
+
+		if (acpi_disabled &&
+		    fdt_check_header(_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start) == 0) {
+			pr_info("YUNLUO-DTB: overriding LK FDT with embedded mt8781-yunluo.dtb (%ld bytes)\n",
+				_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_end -
+				_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start);
+			initial_boot_params =
+				(void *)_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start;
+			early_init_dt_scan_chosen(boot_command_line);
+			pr_info("YUNLUO-CMDLINE: %s\n", boot_command_line);
+		}
+	}
+#endif /* CONFIG_YUNLUO_EMBEDDED_DTB */
+
+
 	/*
 	 * Initialise the static keys early as they may be enabled by the
 	 * cpufeature code and early parameters.

@@ -188,6 +188,16 @@ config ARCH_MEDIATEK
 	  This enables support for MediaTek MT27xx, MT65xx, MT76xx
 	  & MT81xx ARMv8 SoCs
 
+
+config YUNLUO_EMBEDDED_DTB
+	bool "Embed the Xiaomi Redmi Pad (yunluo) DTB and override LK's FDT"
+	depends on OF && ARCH_MEDIATEK
+	help
+	  The stock Xiaomi LK bootloader on the Redmi Pad (yunluo, MT6789)
+	  always hands the kernel its own Android FDT; it cannot be told to
+	  load a custom DTB.  Embed mt8781-yunluo.dtb into .rodata and
+	  replace initial_boot_params with it in setup_arch(), right after
+	  setup_machine_fdt() has consumed LK's /chosen bootargs and /memory.
 config ARCH_MESON
 	bool "Amlogic Platforms"
 	help

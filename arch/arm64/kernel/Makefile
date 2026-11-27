@@ -97,3 +97,13 @@ obj-y += xaga-dtb.o
 # This also keeps parallel Image and dtbs builds from writing the same file.
 targets += xaga-board.dtb
 $(obj)/xaga-dtb.o: $(obj)/xaga-board.dtb
+
+# Yunluo (Redmi Pad, MT6789): embed mt8781-yunluo.dtb into the image so
+# setup_arch() can replace the Android FDT that LK hands us.  Kept in
+# .rodata (NOT .dtb.init.rodata) so initial_boot_params stays valid after
+# boot (/sys/firmware/fdt and the of_fdt machinery need it).
+obj-$(CONFIG_YUNLUO_EMBEDDED_DTB) += yunluo-dtb.o
+$(obj)/yunluo-dtb.o: $(objtree)/arch/arm64/boot/dts/mediatek/mt8781-yunluo.dtb FORCE
+	$(call if_changed,objcopy)
+OBJCOPYFLAGS_yunluo-dtb.o := -I binary -O elf64-littleaarch64 -B aarch64 \
+	--rename-section .data=.rodata,alloc,readonly
