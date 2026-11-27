@@ -1,0 +1,761 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Initial devicetree for Xiaomi Redmi Pad (yunluo), MT8781 (Helio G99).
+ *
+ * Skeleton based on the Zinwa Q25 / Motorola vicky MT6789 bring-up.
+ * Working: UART console, UFS storage, USB (peripheral), PMIC + buttons,
+ *          hall sensor, simple-framebuffer (LK scanout handoff for fbcon).
+ * TODO:    microSD (mmc1, unknown CD gpio), display (DSI), touch,
+ *          WLAN/BT, audio, camera.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/regulator/mediatek,mt6397-regulator.h>
+#include "mt6789.dtsi"
+
+/ {
+	model = "Xiaomi Redmi Pad";
+	chassis-type = "tablet";
+	compatible = "xiaomi,yunluo", "mediatek,mt8781", "mediatek,mt6789";
+
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		stdout-path = "serial0:921600n1";
+		/* console=tty0 for fbcon, console=ttyS0 for UART serial */
+		bootargs = "console=tty0 console=ttyS0,921600n1 loglevel=7 g_serial.use_acm=1";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		/* This unit is the 8GB variant (live FDT); other SKUs exist with
+		 * less DRAM - adjust or let the loader patch if needed. */
+		reg = <0 0x40000000 0x2 0x00>;
+	};
+
+	/*
+	 * Full MT8781 reserved-memory layout, taken verbatim from the live
+	 * device tree (/sys/firmware/fdt) of a running stock Android build
+	 * (2026-08-22). These regions are owned by ATF/TEE/GZ/SCP/SSPM/MCUPM,
+	 * modem connectivity, logging and the display framebuffer; the kernel
+	 * MUST NOT allocate from them or early boot corrupts memory.
+	 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		wifi_reserved: wifi@bf000000 {
+			reg = <0x00 0xbf000000 0x00 0x600000>;
+			no-map;
+			compatible = "shared-dma-pool";
+		};
+
+		consys_emi_reserved: consys@7d000000 {
+			reg = <0x00 0x7d000000 0x00 0x500000>;
+			no-map;
+			compatible = "mediatek,consys_emi_reserved";
+		};
+
+		sspm_ap_shared: sspm-ap@9f560000 {
+			reg = <0x00 0x9f560000 0x00 0x110000>;
+			no-map;
+			compatible = "mediatek,sspm_ap-shared";
+		};
+
+		debug_met_res_ram: met-ram@9f670000 {
+			reg = <0x00 0x9f670000 0x00 0x800000>;
+			no-map;
+			compatible = "mediatek,debug_met_res-ram";
+		};
+
+		scp_share: scp-share@8f000000 {
+			reg = <0x00 0x8f000000 0x00 0x5a0000>;
+			no-map;
+			compatible = "mediatek,reserve-memory-scp_share";
+		};
+
+		scp_reserved: scp@bfa00000 {
+			reg = <0x00 0xbfa00000 0x00 0x400000>;
+			no-map;
+			compatible = "mediatek,SCP-reserved";
+		};
+
+		dfdmcu_dump: dfdmcu@fe000000 {
+			reg = <0x00 0xfe000000 0x00 0x100000>;
+			no-map;
+			compatible = "mediatek,platform-debug_dfdmcu_dump";
+		};
+
+		crypto_hw: crypto@48401000 {
+			reg = <0x00 0x48401000 0x00 0x1000>;
+			no-map;
+			compatible = "mediatek,crypto_hw";
+		};
+
+		security_tee_ree: tee-ree@23f200000 {
+			reg = <0x02 0x3f200000 0x00 0xc00000>;
+			no-map;
+			compatible = "mediatek,security_tee_ree";
+		};
+
+		security_tee_log: tee-log@23fe00000 {
+			reg = <0x02 0x3fe00000 0x00 0x20000>;
+			no-map;
+			compatible = "mediatek,security_tee_log";
+		};
+
+		tee_reserved: tee@70000000 {
+			reg = <0x00 0x70000000 0x00 0x3200000>;
+			no-map;
+			compatible = "mediatek,tee-reserved";
+		};
+
+		tee_secmem: tee-secmem@7e200000 {
+			reg = <0x00 0x7e200000 0x00 0x800000>;
+			no-map;
+			compatible = "mediatek,tee-secmem";
+		};
+
+		mcupm_reserved: mcupm@7feb0000 {
+			reg = <0x00 0x7feb0000 0x00 0x100000>;
+			no-map;
+			compatible = "mediatek,MCUPM-reserved";
+		};
+
+		sspm_reserved: sspm@9fe70000 {
+			reg = <0x00 0x9fe70000 0x00 0x180000>;
+			no-map;
+			compatible = "mediatek,SSPM-reserved";
+		};
+
+		bl31_reserved: bl31@48200000 {
+			reg = <0x00 0x48200000 0x00 0x200000>;
+			no-map;
+			compatible = "mediatek,BL31-reserved";
+		};
+
+		/*
+		 * LK scanout buffer (mblock-14, 0xfe2c3000 + 0x1d3c000) is
+		 * intentionally NOT declared here: a reserved-memory node (with
+		 * or without no-map) either conflicts with simpledrm's
+		 * request_mem_region (-ENOMEM) or breaks its ioremap path
+		 * (pte=0 oops). Leaving it unreserved only risks the LK logo
+		 * pixels until simpledrm takes over ~1-2s into boot.
+		 */
+
+		/*
+		 * LK scanout buffer (mblock-14). Kept as a MAPPED reservation:
+		 * - no-map breaks memremap (pfn_valid false -> crash in memremap)
+		 * - full map makes request_mem_region conflict (-ENOMEM)
+		 * simpledrm (patched) uses devm_memremap(MEMREMAP_WC), which
+		 * resolves via the linear alias for mapped-reserved regions.
+		 */
+		framebuffer_reserved: framebuffer@fe2c3000 {
+			reg = <0x00 0xfe2c3000 0x00 0x1d3c000>;
+			compatible = "mediatek,framebuffer";
+		};
+
+		aee_lk: aee-lk@50700000 {
+			reg = <0x00 0x50700000 0x00 0x800000>;
+			no-map;
+			compatible = "mediatek,aee_lk";
+		};
+
+		minirdump: minirdump@48170000 {
+			reg = <0x00 0x48170000 0x00 0x10000>;
+			no-map;
+			compatible = "mediatek,minirdump";
+		};
+
+		/* ramoops: same region the stock cmdline uses, so panics from a
+ * failed boot survive and can be read on the next boot via
+ * /sys/fs/pstore even without any working console. */
+pstore_mem: pstore@48090000 {
+compatible = "ramoops";
+reg = <0x00 0x48090000 0x00 0xe0000>;
+no-map;
+console-size = <0x40000>;
+record-size  = <0x20000>;
+pmsg-size    = <0x10000>;
+ecc-size     = <0>;
+};
+
+		aee_debug_kinfo: kinfo@48080000 {
+			reg = <0x00 0x48080000 0x00 0x10000>;
+			no-map;
+			compatible = "mediatek,aee_debug_kinfo";
+		};
+
+		atf_log_reserved: atf-log@bfe00000 {
+			reg = <0x00 0xbfe00000 0x00 0x200000>;
+			no-map;
+			compatible = "mediatek,atf-log-reserved";
+		};
+
+		log_store: log-store@7ffbf000 {
+			reg = <0x00 0x7ffbf000 0x00 0x40000>;
+			no-map;
+			compatible = "mediatek,log_store";
+			/* Same address as xaga: candidate home for an XAGR
+			 * printk mirror (see patches-lk-log) later on. */
+		};
+
+		gz_log: gz-log@7ea00000 {
+			reg = <0x00 0x7ea00000 0x00 0x41000>;
+			no-map;
+			compatible = "mediatek,gz-log";
+		};
+
+		unmap2: unmap2@7ec00000 {
+			reg = <0x00 0x7ec00000 0x00 0x400000>;
+			no-map;
+			compatible = "mediatek,unmap2";
+		};
+
+		gz_reserved: gz@7f800000 {
+			reg = <0x00 0x7f800000 0x00 0x600000>;
+			no-map;
+			compatible = "mediatek,gz";
+		};
+
+		emi_isu_buf: emi-isu@7f000000 {
+			reg = <0x00 0x7f000000 0x00 0x800000>;
+			no-map;
+			compatible = "mediatek,emi_isu_buf";
+		};
+
+		emi_mbist_buf: mbist@7ffff000 {
+			reg = <0x00 0x7ffff000 0x00 0x1000>;
+			no-map;
+			compatible = "mediatek,emi_mbist_buf";
+		};
+
+		dramc_rk1: dramc-rk1@23ffff000 {
+			reg = <0x02 0x3ffff000 0x00 0x1000>;
+			no-map;
+			compatible = "mediatek,dramc-rk1";
+		};
+
+		dramc_rk0: dramc-rk0@13ffff000 {
+			reg = <0x01 0x3ffff000 0x00 0x1000>;
+			no-map;
+			compatible = "mediatek,dramc-rk0";
+		};
+	};
+
+	/*
+	 * simple-framebuffer left behind by LK. Placed at ROOT level (not
+	 * under /chosen): some bootloaders rewrite /chosen and would drop it
+	 * (same rationale as the xaga port). fbcon draws into the live LK
+	 * scanout buffer, giving an early console without UART.
+	 *
+	 * Geometry follows the hardware-verified record from the separate
+	 * yunluo UEFI port (which itself inherits the LK framebuffer, since
+	 * LK loads the firmware as its "kernel"): the panel is a PORTRAIT
+	 * 1200x2000 part mounted upside-down, pitch 4800 B (1200 px * 4),
+	 * pixel format BGRX ("a8r8g8b8"), and the scanout layer handed over
+	 * by LK lives at 0xfe2c3000.
+	 *
+	 * NOTE: an earlier 7.0 attempt recorded landscape 2000x1200 with
+	 * stride 2016*4; that was wrong and must not be reintroduced.
+	 */
+	simplefb@fe2c3000 {
+		compatible = "simple-framebuffer";
+		reg = <0 0xfe2c3000 0 0x927c00>; /* one 4800x2000 frame */
+		width = <1200>;
+		height = <2000>;
+		stride = <4800>;
+		format = "a8r8g8b8";
+
+		panel {
+			width-mm = <136>;
+			height-mm = <227>;
+		};
+	};
+
+	/*
+	 * TODO: reserved-memory regions (TEE, SSPM, SCP, consys EMI, modem...)
+	 * to be added when those coprocessors get enabled.
+	 */
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		hall-key {
+			label = "hall_key";
+			gpios = <&pio 5 GPIO_ACTIVE_LOW>;
+			linux,code = <SW_LID>;
+			linux,input-type = <EV_SW>;
+			debounce-interval = <20>;
+			wakeup-source;
+		};
+	};
+
+	reg_vsys: regulator-vsys {
+		compatible = "regulator-fixed";
+		regulator-name = "vsys";
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+&pwrap {
+	status = "okay";
+
+	pmic: pmic {
+		compatible = "mediatek,mt6358";
+		interrupt-controller;
+		interrupts-extended = <&pio 137 IRQ_TYPE_LEVEL_HIGH>;
+		#interrupt-cells = <2>;
+
+		mt6366_regulator: mt6366-regulator {
+			compatible = "mediatek,mt6366-regulator", "mediatek,mt6358-regulator";
+
+			vsys-ldo1-supply = <&reg_vsys>;
+			vsys-ldo2-supply = <&reg_vsys>;
+			vsys-ldo3-supply = <&reg_vsys>;
+			vsys-vs1-supply = <&reg_vsys>;
+			vsys-vs2-supply = <&reg_vsys>;
+			vsys-vdram1-supply = <&reg_vsys>;
+			vsys-vcore-supply = <&reg_vsys>;
+			vsys-vpa-supply = <&reg_vsys>;
+			vsys-vproc11-supply = <&reg_vsys>;
+			vsys-vproc12-supply = <&reg_vsys>;
+			vsys-vgpu-supply = <&reg_vsys>;
+			vsys-vmodem-supply = <&reg_vsys>;
+			vs1-ldo1-supply = <&mt6366_vs1_reg>;
+			vs2-ldo1-supply = <&mt6366_vdram1_reg>;
+			vs2-ldo2-supply = <&mt6366_vs2_reg>;
+			vs2-ldo3-supply = <&mt6366_vs2_reg>;
+
+			mt6366_vdram1_reg: vdram1 {
+				regulator-name = "vdram1";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <2087500>;
+				regulator-ramp-delay = <12500>;
+				regulator-enable-ramp-delay = <0>;
+				regulator-always-on;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vcore_reg: vcore {
+				regulator-name = "vcore";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <200>;
+				regulator-always-on;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vpa_reg: vpa {
+				regulator-name = "vpa";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <3650000>;
+				regulator-ramp-delay = <50000>;
+				regulator-enable-ramp-delay = <250>;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vproc11_reg: vproc11 {
+				regulator-name = "vproc11";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <200>;
+				regulator-always-on;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vproc12_reg: vproc12 {
+				regulator-name = "vproc12";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <200>;
+				regulator-always-on;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vgpu_reg: vgpu {
+				regulator-name = "vgpu";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <200>;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+
+				regulator-coupled-with = <&mt6366_vsram_gpu_reg>;
+				regulator-coupled-max-spread = <100000>;
+			};
+
+			mt6366_vs2_reg: vs2 {
+				regulator-name = "vs2";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <2087500>;
+				regulator-ramp-delay = <12500>;
+				regulator-enable-ramp-delay = <0>;
+				regulator-always-on;
+			};
+
+			mt6366_vmodem_reg: vmodem {
+				regulator-name = "vmodem";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <900>;
+				regulator-always-on;
+				regulator-allowed-modes = <MT6397_BUCK_MODE_AUTO
+				                           MT6397_BUCK_MODE_FORCE_PWM>;
+			};
+
+			mt6366_vs1_reg: vs1 {
+				regulator-name = "vs1";
+				regulator-min-microvolt = <1000000>;
+				regulator-max-microvolt = <2587500>;
+				regulator-ramp-delay = <12500>;
+				regulator-enable-ramp-delay = <0>;
+				regulator-always-on;
+			};
+
+			/* LPDDR4X, always on */
+			mt6366_vdram2_reg: vdram2 {
+				regulator-name = "vdram2";
+				regulator-min-microvolt = <600000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <3300>;
+				regulator-always-on;
+			};
+
+			mt6366_vsim1_reg: vsim1 {
+				regulator-name = "vsim1";
+				regulator-min-microvolt = <1700000>;
+				regulator-max-microvolt = <3100000>;
+				regulator-enable-ramp-delay = <540>;
+			};
+
+			mt6366_vibr_reg: vibr {
+				regulator-name = "vibr";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <60>;
+			};
+
+			mt6366_vrf12_reg: vrf12 {
+				regulator-name = "vrf12";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-enable-ramp-delay = <120>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			mt6366_vio18_reg: vio18 {
+				regulator-name = "vio18";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <2700>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			mt6366_vusb_reg: vusb {
+				regulator-name = "vusb";
+				regulator-min-microvolt = <3000000>;
+				regulator-max-microvolt = <3100000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-always-on;
+			};
+
+			mt6366_vcamio_reg: vcamio {
+				regulator-name = "vcamio";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <325>;
+			};
+
+			mt6366_vcamd_reg: vcamd {
+				regulator-name = "vcamd";
+				regulator-min-microvolt = <900000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <325>;
+			};
+
+			mt6366_vcn18_reg: vcn18 {
+				regulator-name = "vcn18";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vfe28_reg: vfe28 {
+				regulator-name = "vfe28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vsram_proc11_reg: vsram-proc11 {
+				regulator-name = "vsram_proc11";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <240>;
+				regulator-always-on;
+			};
+
+			mt6366_vcn28_reg: vcn28 {
+				regulator-name = "vcn28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vsram_others_reg: vsram-others {
+				regulator-name = "vsram_others";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <240>;
+				regulator-always-on;
+			};
+
+			mt6366_vsram_core_reg: vsram-core {
+				regulator-name = "vsram_core";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-enable-ramp-delay = <240>;
+				regulator-always-on;
+			};
+
+			mt6366_vsram_gpu_reg: vsram-gpu {
+				regulator-name = "vsram_gpu";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <240>;
+
+				regulator-coupled-with = <&mt6366_vgpu_reg>;
+				regulator-coupled-max-spread = <100000>;
+			};
+
+			mt6366_vxo22_reg: vxo22 {
+				regulator-name = "vxo22";
+				regulator-min-microvolt = <2200000>;
+				regulator-max-microvolt = <2200000>;
+				regulator-enable-ramp-delay = <120>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			mt6366_vefuse_reg: vefuse {
+				regulator-name = "vefuse";
+				regulator-min-microvolt = <1700000>;
+				regulator-max-microvolt = <1900000>;
+				regulator-enable-ramp-delay = <270>;
+			};
+
+			mt6366_vaux18_reg: vaux18 {
+				regulator-name = "vaux18";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-always-on;
+				regulator-boot-on;
+			};
+
+			mt6366_vmch_reg: vmch {
+				regulator-name = "vmch";
+				regulator-min-microvolt = <2900000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <60>;
+				regulator-always-on;
+			};
+
+			mt6366_vbif28_reg: vbif28 {
+				regulator-name = "vbif28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+			};
+
+			mt6366_vsram_proc12_reg: vsram-proc12 {
+				regulator-name = "vsram_proc12";
+				regulator-min-microvolt = <500000>;
+				regulator-max-microvolt = <1293750>;
+				regulator-ramp-delay = <6250>;
+				regulator-enable-ramp-delay = <240>;
+				regulator-always-on;
+			};
+
+			mt6366_vcama1_reg: vcama1 {
+				regulator-name = "vcama1";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3000000>;
+				regulator-enable-ramp-delay = <325>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vemc_reg: vemc {
+				regulator-name = "vemc";
+				regulator-min-microvolt = <2900000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <60>;
+				regulator-boot-on;
+			};
+
+			mt6366_vio28_reg: vio28 {
+				regulator-name = "vio28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_va12_reg: va12 {
+				regulator-name = "va12";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-always-on;
+			};
+
+			mt6366_vrf18_reg: vrf18 {
+				regulator-name = "vrf18";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-enable-ramp-delay = <120>;
+			};
+
+			mt6366_vcn33_reg: vcn33 {
+				regulator-name = "vcn33";
+				regulator-min-microvolt = <3300000>;
+				regulator-max-microvolt = <3500000>;
+				regulator-enable-ramp-delay = <270>;
+			};
+
+			mt6366_vcama2_reg: vcama2 {
+				regulator-name = "vcama2";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3000000>;
+				regulator-enable-ramp-delay = <325>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vmc_reg: vmc {
+				regulator-name = "vmc";
+				regulator-min-microvolt = <2900000>;
+				regulator-max-microvolt = <3300000>;
+				regulator-enable-ramp-delay = <60>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vldo28_reg: vldo28 {
+				regulator-name = "vldo28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vaud28_reg: vaud28 {
+				regulator-name = "vaud28";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-enable-ramp-delay = <270>;
+				regulator-boot-on;
+				regulator-always-on;
+			};
+
+			mt6366_vsim2_reg: vsim2 {
+				regulator-name = "vsim2";
+				regulator-min-microvolt = <1700000>;
+				regulator-max-microvolt = <3100000>;
+				regulator-enable-ramp-delay = <540>;
+			};
+		};
+
+		mt6358_rtc: rtc {
+			compatible = "mediatek,mt6358-rtc";
+		};
+
+		mt6358_keys: keys {
+			compatible = "mediatek,mt6358-keys";
+
+			power-off-time-sec = <10>;
+			mediatek,long-press-mode = <1>;
+
+			power {
+				linux,keycodes = <KEY_POWER>;
+				wakeup-source;
+			};
+
+			home {
+				linux,keycodes = <KEY_VOLUMEUP>;
+			};
+		};
+	};
+};
+
+&usb2 {
+	status = "okay";
+
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&ufsphy {
+	status = "okay";
+};
+
+&ufs {
+	status = "okay";
+	vcc-supply = <&mt6366_vemc_reg>;
+	
+	/*
+	 * Stock 5.10 has additional clocks and properties that mainline lacks:
+	 * - ufs_mp, unipro_tick, unipro_sys, ufs_aes, ufsfde_ck
+	 * - mediatek,ufs-qos
+	 * - ufs_limit_num_lanes_rx_1
+	 * Runtime PM disabled in driver as workaround for resume failures.
+	 */
+};
+
+/*
+ * TODO: microSD slot (mmc1). Enabled once the card-detect GPIO and pins
+ * are confirmed from the vendor tree.
+ */
