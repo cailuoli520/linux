@@ -53,6 +53,13 @@ config INTERCONNECT_MTK_MMQOS_COMMON
 	  MDP and video codec, and configures the SMI settings dynamically
 	  according to the aggregated bandwidth.
 
+config INTERCONNECT_MTK_MT6789
+	tristate "MediaTek MT6789 interconnect driver"
+	depends on INTERCONNECT_MTK_DVFSRC_EMI
+	help
+	  This is a driver for the MediaTek bus interconnect on MT6789-based
+	  platforms.
+
 config INTERCONNECT_MTK_MMQOS_MT6895
 	tristate "MediaTek MT6895 MMQoS interconnect driver"
 	depends on INTERCONNECT_MTK && MTK_SMI

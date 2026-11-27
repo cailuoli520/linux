@@ -9,6 +9,7 @@ obj-$(CONFIG_INTERCONNECT_MTK_EMI) += mtk-emi.o
 
 mmqos-common-objs := mmqos-mtk.o mmqos-hrt.o
 obj-$(CONFIG_INTERCONNECT_MTK_MMQOS_COMMON) += mmqos-common.o
+obj-$(CONFIG_INTERCONNECT_MTK_MT6789) += mt6789.o
 obj-$(CONFIG_INTERCONNECT_MTK_MMQOS_MT6895) += mmqos-mt6895.o
 
 ccflags-$(CONFIG_INTERCONNECT_MTK_MMQOS_COMMON) += -I$(srctree)/drivers/misc/mediatek/mtk-interconnect
