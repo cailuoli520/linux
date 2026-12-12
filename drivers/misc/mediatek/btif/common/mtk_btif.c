@@ -9,6 +9,7 @@
 #include <linux/device.h>
 #include <linux/errno.h>
 #include <linux/platform_device.h>
+#include <linux/of.h>
 #include <linux/fs.h>
 #include <linux/cdev.h>
 #include <linux/poll.h>
@@ -3258,6 +3259,19 @@ static int BTIF_init(void)
 	unsigned char *p_btif_buffer = NULL;
 	unsigned char *p_tx_queue = NULL;
 	unsigned char *p_rx_queue = NULL;
+#ifdef CONFIG_OF
+	struct device_node *np;
+
+	/* Without a matching device, the probe wait below never terminates. */
+	for_each_matching_node(np, apbtif_of_ids)
+		if (of_device_is_available(np))
+			break;
+	if (!np) {
+		pr_info("BTIF: no available DT device, skipping initialization\n");
+		return -ENODEV;
+	}
+	of_node_put(np);
+#endif
 
 	BTIF_DBG_FUNC("++\n");
 

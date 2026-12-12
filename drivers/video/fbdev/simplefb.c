@@ -13,6 +13,7 @@
  */
 
 #include <linux/aperture.h>
+#include <linux/bits.h>
 #include <linux/clk.h>
 #include <linux/errno.h>
 #include <linux/fb.h>
@@ -529,6 +530,110 @@ static int simplefb_attach_genpds(struct simplefb_par *par,
 }
 #endif
 
+/*
+ * Mirror the yunluo UEFI SimpleFbDxe handoff. LK can scan out a different
+ * queue slot from the buffer exposed to fbcon. Only adopt enabled layers
+ * whose addresses already belong to the three-slot framebuffer allocation.
+ */
+static unsigned int simplefb_yunluo_adopt_ovl(struct device *dev,
+		void __iomem *ovl, u32 base, u32 frame_size,
+		u32 width, u32 height, u32 stride)
+{
+	u32 enabled, owned = 0, primary = 4, largest = 0;
+	u32 layer, address, src, area, con, roi, scanout;
+	unsigned int adopted = 0;
+
+	if (!(readl(ovl + 0x0c) & BIT(0)))
+		return 0;
+
+	enabled = readl(ovl + 0x2c);
+	for (layer = 0; layer < 4; layer++) {
+		if (!(enabled & BIT(layer)))
+			continue;
+		address = readl(ovl + 0xf40 + layer * 0x20);
+		if (address < base || (u64)address >= base + 3ULL * frame_size)
+			continue;
+		owned |= BIT(layer);
+		src = readl(ovl + 0x38 + layer * 0x20);
+		area = (src & 0xffff) * (src >> 16);
+		if (primary == 4 || area > largest) {
+			primary = layer;
+			largest = area;
+		}
+	}
+	if (!owned)
+		return 0;
+
+	/* UEFI's 180-degree OVL flip starts at the last visible byte. */
+	roi = (height << 16) | width;
+	scanout = base + (height - 1) * stride + width * 4 - 1;
+	writel(roi, ovl + 0x20);
+	writel(0xff000000, ovl + 0x28);
+	for (layer = 0; layer < 4; layer++) {
+		if (!(owned & BIT(layer)))
+			continue;
+		con = readl(ovl + 0x30 + layer * 0x20);
+		con &= ~(0x010ff000 | BIT(9) | BIT(10) | BIT(8) | 0xff);
+		con |= (2U << 12) | BIT(9) | BIT(10) | 0xff;
+		writel(con, ovl + 0x30 + layer * 0x20);
+		writel(stride, ovl + 0x44 + layer * 0x20);
+		writel(scanout, ovl + 0xf40 + layer * 0x20);
+		if (layer == primary) {
+			writel(0, ovl + 0x40 + layer * 0x20);
+			writel(roi, ovl + 0x38 + layer * 0x20);
+			writel(0, ovl + 0x3c + layer * 0x20);
+		}
+		adopted++;
+	}
+	/* Avoid repeated splash layers; preserve layers outside this carveout. */
+	writel((enabled & ~owned) | BIT(primary), ovl + 0x2c);
+	dev_info(dev, "YUNLUO-FB: owned=%#x primary=%u scanout=%#x SRC_CON=%#x\n",
+		 owned, primary, scanout, readl(ovl + 0x2c));
+	return adopted;
+}
+
+static int simplefb_yunluo_handoff(struct platform_device *pdev,
+		struct fb_info *info, const struct simplefb_params *params)
+{
+	static const phys_addr_t bases[] = { 0x14005000, 0x14006000 };
+	void __iomem *ovl[ARRAY_SIZE(bases)] = {};
+	unsigned int i, adopted = 0;
+	u32 frame_size;
+	int ret = 0;
+
+	if (!of_machine_is_compatible("xiaomi,yunluo"))
+		return 0;
+	if (info->fix.smem_start != 0xfe2c3000 || params->width != 1200 ||
+	    params->height != 2000 || params->stride != 4800 ||
+	    strcmp(params->format->name, "a8r8g8b8")) {
+		dev_err(&pdev->dev, "YUNLUO-FB: refusing unsupported scanout layout\n");
+		return -EINVAL;
+	}
+	frame_size = params->stride * params->height;
+	for (i = 0; i < ARRAY_SIZE(bases); i++) {
+		ovl[i] = ioremap(bases[i], 0x1000);
+		if (!ovl[i]) {
+			ret = -ENOMEM;
+			goto out;
+		}
+	}
+	for (i = 0; i < ARRAY_SIZE(bases); i++) {
+		dev_info(&pdev->dev, "YUNLUO-FB: OVL%u EN=%#x SRC_CON=%#x ROI=%#x\n",
+			 i, readl(ovl[i] + 0x0c), readl(ovl[i] + 0x2c),
+			 readl(ovl[i] + 0x20));
+		adopted += simplefb_yunluo_adopt_ovl(&pdev->dev, ovl[i],
+				info->fix.smem_start, frame_size, params->width,
+				params->height, params->stride);
+	}
+	if (!adopted)
+		dev_warn(&pdev->dev, "YUNLUO-FB: no enabled framebuffer OVL layer found\n");
+out:
+	for (i = 0; i < ARRAY_SIZE(bases); i++)
+		if (ovl[i])
+			iounmap(ovl[i]);
+	return ret;
+}
+
 static int simplefb_probe(struct platform_device *pdev)
 {
 	int ret;
@@ -637,6 +742,10 @@ static int simplefb_probe(struct platform_device *pdev)
 		dev_err(&pdev->dev, "Unable to acquire aperture: %d\n", ret);
 		goto error_genpds;
 	}
+	ret = simplefb_yunluo_handoff(pdev, info, &params);
+	if (ret)
+		goto error_genpds;
+
 	ret = register_framebuffer(info);
 	if (ret < 0) {
 		dev_err(&pdev->dev, "Unable to register simplefb: %d\n", ret);

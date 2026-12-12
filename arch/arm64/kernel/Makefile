@@ -105,5 +105,7 @@ $(obj)/xaga-dtb.o: $(obj)/xaga-board.dtb
 obj-$(CONFIG_YUNLUO_EMBEDDED_DTB) += yunluo-dtb.o
 $(obj)/yunluo-dtb.o: $(objtree)/arch/arm64/boot/dts/mediatek/mt8781-yunluo.dtb FORCE
 	$(call if_changed,objcopy)
+# libfdt rejects DTB pointers that are not aligned to 8 bytes.
 OBJCOPYFLAGS_yunluo-dtb.o := -I binary -O elf64-littleaarch64 -B aarch64 \
+	--set-section-alignment .data=8 \
 	--rename-section .data=.rodata,alloc,readonly

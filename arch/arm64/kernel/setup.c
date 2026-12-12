@@ -27,6 +27,7 @@
 #include <linux/panic_notifier.h>
 #include <linux/proc_fs.h>
 #include <linux/memblock.h>
+#include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/libfdt.h>
 #include <linux/efi.h>
@@ -266,11 +267,17 @@ static int __init __maybe_unused xaga_gpu_power_on(void)
 
 static int __init xaga_i2c_power_on(void)
 {
-	void __iomem *impc = ioremap(XAGA_IMPC_PA, 0x1000);
-	void __iomem *peri = ioremap(XAGA_PERI_PA, 0x1000);
-	void __iomem *top = ioremap(XAGA_TOP_PA, 0x1000);
-	void __iomem *gpio = ioremap(XAGA_GPIO_PA, 0x1000);
+	void __iomem *impc, *peri, *top, *gpio;
 	u32 v;
+
+	/* These gate and pinmux addresses belong only to the xaga board. */
+	if (!of_machine_is_compatible("xiaomi,xaga"))
+		return 0;
+
+	impc = ioremap(XAGA_IMPC_PA, 0x1000);
+	peri = ioremap(XAGA_PERI_PA, 0x1000);
+	top = ioremap(XAGA_TOP_PA, 0x1000);
+	gpio = ioremap(XAGA_GPIO_PA, 0x1000);
 
 	if (impc) {
 		pr_info("XAGA-I2C: impc CG STA=%#x\n", readl(impc + 0xE00));
@@ -1012,10 +1019,11 @@ static void __init xaga_disable_wrong_pumps(void *fdt)
 	}
 }
 
-static void __init xaga_override_model(void)
+static void __init xiaomi_fixup_embedded_fdt(void)
 {
 	const void *old_fdt = initial_boot_params;
-	const char *model = xaga_model_name();
+	bool is_xaga = !fdt_node_check_compatible(old_fdt, 0, "xiaomi,xaga");
+	const char *model;
 	int old_size = fdt_totalsize(old_fdt);
 	int new_size = old_size + 4096;
 	void *new_fdt;
@@ -1034,27 +1042,28 @@ static void __init xaga_override_model(void)
 		return;
 	}
 
-	err = fdt_setprop_string(new_fdt, 0, "model", model);
-	if (err) {
-		pr_err("XAGA-DTB: fdt_setprop_string(model) failed: %d\n", err);
-		return;
-	}
-
-	/*
-	 * Publish the LK hwid fields so drivers can tell the variants apart:
-	 * the board DTB is shared and LK's cmdline is gone by probe time.
+	/* Only the shared xaga DTB needs LK SKU fixups. Other boards
+	 * already describe their model in DT; all still inherit devinfo.
 	 */
-	err = fdt_setprop_string(new_fdt, 0, "xiaomi,hwid-sku",
-				 xaga_hwid_sku);
-	if (err)
-		pr_err("XAGA-DTB: fdt_setprop_string(hwid-sku) failed: %d\n",
-		       err);
-
-	err = fdt_setprop_string(new_fdt, 0, "xiaomi,hwid-country",
-				 xaga_hwid_country);
-	if (err)
-		pr_err("XAGA-DTB: fdt_setprop_string(hwid-country) failed: %d\n",
-		       err);
+	if (is_xaga) {
+		model = xaga_model_name();
+		err = fdt_setprop_string(new_fdt, 0, "model", model);
+		if (err) {
+			pr_err("XAGA-DTB: fdt_setprop_string(model) failed: %d\n", err);
+			return;
+		}
+		err = fdt_setprop_string(new_fdt, 0, "xiaomi,hwid-sku",
+					 xaga_hwid_sku);
+		if (err)
+			pr_err("XAGA-DTB: setting hwid-sku failed: %d\n", err);
+		err = fdt_setprop_string(new_fdt, 0, "xiaomi,hwid-country",
+					 xaga_hwid_country);
+		if (err)
+			pr_err("XAGA-DTB: setting hwid-country failed: %d\n", err);
+		xaga_disable_wrong_pumps(new_fdt);
+		pr_info("XAGA-DTB: dynamic model: %s (sku=%s country=%s)\n",
+			model, xaga_hwid_sku, xaga_hwid_country);
+	}
 
 	/*
 	 * LK's /chosen/atag,devinfo is the efuse shadow table. xaga_capture_lk_devinfo()
@@ -1083,12 +1092,8 @@ static void __init xaga_override_model(void)
 				xaga_devinfo_words);
 	}
 
-	xaga_disable_wrong_pumps(new_fdt);
-
 	initial_boot_params = new_fdt;
 	initial_boot_params_pa = __pa(new_fdt);
-	pr_info("XAGA-DTB: dynamic model: %s (sku=%s country=%s)\n",
-		model, xaga_hwid_sku, xaga_hwid_country);
 }
 
 /*
@@ -1175,6 +1180,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 */
 	extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_start[];
 	extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_end[];
+	#ifndef CONFIG_YUNLUO_EMBEDDED_DTB /* xaga override skipped */
 	if (acpi_disabled) {
 		pr_info("XAGA-DTB: overriding LK FDT with embedded "
 			"mt6895-xiaomi-xaga.dtb (%d bytes)\n",
@@ -1193,32 +1199,6 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		early_init_dt_scan_chosen(boot_command_line);
 		pr_info("XAGA-CMDLINE: %s\n", boot_command_line);
 
-		/*
-		 * Restore the ramoops geometry LK passed, so pstore uses LK's
-		 * 0x48090000 window instead of a private DTS node.  LK does not
-		 * pass record_size/ecc, so keep the values this port used
-		 * before (mainline would otherwise fall back to a 4 KiB
-		 * record zone and no header ECC).
-		 */
-		if (xaga_lk_ramoops[0]) {
-			size_t used = strlen(boot_command_line);
-			size_t left = used < COMMAND_LINE_SIZE ?
-				      COMMAND_LINE_SIZE - used : 0;
-			int n;
-
-			if (!left) {
-				pr_warn("XAGA-RAMOOPS: no room in cmdline\n");
-			} else {
-				n = snprintf(boot_command_line + used, left,
-					     " %s ramoops.record_size=0x20000 ramoops.ecc=16",
-					     xaga_lk_ramoops);
-				if (n < 0 || (size_t)n >= left)
-					pr_warn("XAGA-RAMOOPS: cmdline truncated\n");
-				else
-					pr_info("XAGA-CMDLINE(ramoops): %s\n",
-						boot_command_line + used);
-			}
-		}
 
 		/*
 		 * clk_ignore_unused is deliberately NOT force-appended any
@@ -1238,6 +1218,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 			strncat(boot_command_line, " panic=15",
 				COMMAND_LINE_SIZE - strlen(boot_command_line) - 1);
 	}
+#endif /* !CONFIG_YUNLUO_EMBEDDED_DTB */
 
 #ifdef CONFIG_YUNLUO_EMBEDDED_DTB
 	/*
@@ -1250,6 +1231,14 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		extern char _binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start[];
 		extern char _binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_end[];
 
+		pr_info("YUNLUO-DTB: block reached (acpi_disabled=%d, embedded dtb=%d bytes)\n",
+			acpi_disabled,
+			(int)(_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_end -
+			      _binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start));
+		if (!acpi_disabled)
+			pr_warn("YUNLUO-DTB: ACPI is enabled, not overriding\n");
+		else if (fdt_check_header(_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start) != 0)
+			pr_warn("YUNLUO-DTB: embedded DTB failed fdt_check_header, not overriding\n");
 		if (acpi_disabled &&
 		    fdt_check_header(_binary_arch_arm64_boot_dts_mediatek_mt8781_yunluo_dtb_start) == 0) {
 			pr_info("YUNLUO-DTB: overriding LK FDT with embedded mt8781-yunluo.dtb (%ld bytes)\n",
@@ -1262,6 +1251,55 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		}
 	}
 #endif /* CONFIG_YUNLUO_EMBEDDED_DTB */
+
+	/*
+	 * YUNLUO-RAMOOPS: shared with xaga.  LK passes the same ramoops.*
+	 * parameters on this board (verified: ramoops.mem_address=0x48090000,
+	 * mem_size=0xe0000, pmsg_size=0x10000, console_size=0x40000), so the
+	 * xaga restore logic is kept verbatim and applied to both boards.
+	 * It must run after the yunluo block: that block re-reads
+	 * /chosen/bootargs and would drop anything appended before it.
+	 */
+/*
+	 * Restore the ramoops geometry LK passed, so pstore uses LK's
+	 * 0x48090000 window instead of a private DTS node.  LK does not
+	 * pass record_size/ecc, so keep the values this port used
+	 * before (mainline would otherwise fall back to a 4 KiB
+	 * record zone and no header ECC).
+	 */
+	if (xaga_lk_ramoops[0]) {
+		size_t used = strlen(boot_command_line);
+		size_t left = used < COMMAND_LINE_SIZE ?
+		      COMMAND_LINE_SIZE - used : 0;
+		int n;
+
+		if (!left) {
+		pr_warn("XAGA-RAMOOPS: no room in cmdline\n");
+		} else {
+		n = snprintf(boot_command_line + used, left,
+			     " %s ramoops.record_size=0x20000 ramoops.ecc=16",
+			     xaga_lk_ramoops);
+		if (n < 0 || (size_t)n >= left)
+			pr_warn("XAGA-RAMOOPS: cmdline truncated\n");
+		else
+			pr_info("XAGA-CMDLINE(ramoops): %s\n",
+			boot_command_line + used);
+		}
+	}
+
+	/*
+	 * YUNLUO-PANIC: reboot after a panic so the next LK boot can copy
+	 * ramoops/log_store into the expdb partition; otherwise the box sits
+	 * hung until the watchdog hard-resets it into preloader/download
+	 * mode and the log never gets exported.
+	 *
+	 * This must run AFTER the yunluo block above: its
+	 * early_init_dt_scan_chosen() re-reads /chosen/bootargs from the
+	 * embedded DTB and would drop anything appended before it.
+	 */
+	if (acpi_disabled && !strstr(boot_command_line, "panic="))
+		strncat(boot_command_line, " panic=15",
+			COMMAND_LINE_SIZE - strlen(boot_command_line) - 1);
 
 
 	/*
@@ -1312,7 +1350,8 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	acpi_boot_table_init();
 
 	if (acpi_disabled) {
-		xaga_override_model();
+		xiaomi_fixup_embedded_fdt();
+
 		unflatten_device_tree();
 	}
 

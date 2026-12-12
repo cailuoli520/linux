@@ -22,13 +22,16 @@
 #include <linux/err.h>
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/reset-controller.h>
 #include <linux/types.h>
+#include <linux/timer.h>
 #include <linux/watchdog.h>
 #include <linux/interrupt.h>
 
@@ -68,6 +71,68 @@
 
 static bool nowayout = WATCHDOG_NOWAYOUT;
 static unsigned int timeout;
+
+#if IS_BUILTIN(CONFIG_MEDIATEK_WATCHDOG)
+/* Keep LK's running watchdog alive before device initcalls can block probe. */
+static void __iomem *yunluo_boot_wdt_base;
+static struct timer_list yunluo_boot_wdt_timer;
+static bool yunluo_boot_wdt_ping_logged;
+
+static void yunluo_boot_wdt_ping(struct timer_list *timer)
+{
+	if (!(readl(yunluo_boot_wdt_base + WDT_MODE) & WDT_MODE_EN))
+		return;
+
+	writel(WDT_RST_RELOAD, yunluo_boot_wdt_base + WDT_RST);
+	if (!yunluo_boot_wdt_ping_logged) {
+		pr_info("YUNLUO-WDT: periodic early keepalive confirmed\n");
+		yunluo_boot_wdt_ping_logged = true;
+	}
+	mod_timer(timer, jiffies + HZ);
+}
+
+static int __init yunluo_boot_wdt_init(void)
+{
+	struct device_node *np;
+	u32 mode;
+
+	if (!of_machine_is_compatible("xiaomi,yunluo"))
+		return 0;
+	np = of_find_compatible_node(NULL, NULL, "mediatek,mt6789-wdt");
+	if (!np)
+		return -ENODEV;
+	yunluo_boot_wdt_base = of_iomap(np, 0);
+	of_node_put(np);
+	if (!yunluo_boot_wdt_base)
+		return -ENOMEM;
+
+	mode = readl(yunluo_boot_wdt_base + WDT_MODE);
+	if (!(mode & WDT_MODE_EN)) {
+		pr_info("YUNLUO-WDT: inherited watchdog is disabled\n");
+		iounmap(yunluo_boot_wdt_base);
+		yunluo_boot_wdt_base = NULL;
+		return 0;
+	}
+	writel(WDT_RST_RELOAD, yunluo_boot_wdt_base + WDT_RST);
+	timer_setup(&yunluo_boot_wdt_timer, yunluo_boot_wdt_ping, 0);
+	mod_timer(&yunluo_boot_wdt_timer, jiffies + HZ);
+	pr_info("YUNLUO-WDT: early keepalive every 1s (mode=%#x)\n", mode);
+	return 0;
+}
+postcore_initcall(yunluo_boot_wdt_init);
+
+static void yunluo_boot_wdt_handoff(void)
+{
+	if (!yunluo_boot_wdt_base)
+		return;
+	timer_shutdown_sync(&yunluo_boot_wdt_timer);
+	iounmap(yunluo_boot_wdt_base);
+	yunluo_boot_wdt_base = NULL;
+	pr_info("YUNLUO-WDT: keepalive handed to watchdog core\n");
+}
+#else
+static inline void yunluo_boot_wdt_handoff(void) { }
+#endif
 
 struct mtk_wdt_dev {
 	struct watchdog_device wdt_dev;
@@ -466,6 +531,7 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 	mtk_wdt->reset_by_toprgu =
 		of_property_read_bool(dev->of_node, "mediatek,reset-by-toprgu");
 
+	yunluo_boot_wdt_handoff();
 	return 0;
 }
 

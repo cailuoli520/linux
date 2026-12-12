@@ -181,8 +181,8 @@ static u16 infra_ao_rst_ofs[] = {
 static u16 infra_ao_idx_map[] = {
 	[MT6789_INFRA_RST0_LVTS_AP_SWRST] = 0 * RST_NR_PER_BANK + 0,
 	[MT6789_INFRA_RST1_UFSHCI_SWRST] = 1 * RST_NR_PER_BANK + 15,
-	[MT6789_INFRA_RST2_UNIPRO_SWRST] = 3 * RST_NR_PER_BANK + 7,
-	[MT6789_INFRA_RST3_UFS_CRYPTO_SWRST] = 4 * RST_NR_PER_BANK + 21,
+	[MT6789_INFRA_RST2_UNIPRO_SWRST] = 2 * RST_NR_PER_BANK + 7,
+	[MT6789_INFRA_RST3_UFS_CRYPTO_SWRST] = 3 * RST_NR_PER_BANK + 21,
 };
 
 static const struct mtk_clk_rst_desc clk_rst_desc = {

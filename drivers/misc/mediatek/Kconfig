@@ -3,7 +3,18 @@ source "drivers/misc/mediatek/cmdq/Kconfig"
 source "drivers/misc/mediatek/imgsensor/Kconfig"
 source "drivers/misc/mediatek/mminfra/Kconfig"
 source "drivers/misc/mediatek/btif/Kconfig"
+source "drivers/misc/mediatek/usb20/Kconfig"
 source "drivers/misc/mediatek/connectivity/Kconfig"
+
+config MTK_MT6789_WIFI
+	bool "MediaTek MT6789 WMT and AXI WLAN"
+	depends on ARCH_MEDIATEK && CFG80211=y && MTK_BTIF=y && !MTK_COMBO
+	select WIRELESS_EXT
+	select WEXT_PRIV
+	help
+	  Enable the SOC2_1X1 WLAN and WMT/BTIF transport used on Redmi Pad.
+	  WMT firmware setup is performed by userspace after boot.
+
 source "drivers/misc/mediatek/scp/Kconfig"
 source "drivers/misc/mediatek/sensor/2.0/Kconfig"
 source "drivers/misc/mediatek/mtk-interconnect/Kconfig"

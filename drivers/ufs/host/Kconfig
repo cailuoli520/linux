@@ -72,6 +72,8 @@ config SCSI_UFS_QCOM
 config SCSI_UFS_MEDIATEK
 	tristate "Mediatek specific hooks to UFS controller platform driver"
 	depends on SCSI_UFSHCD_PLATFORM && ARCH_MEDIATEK
+	# One-way dependency: exclude both built-in and modular Xiaomi hosts.
+	depends on SCSI_UFS_MEDIATEK_XIAOMI = n
 	depends on PM
 	depends on RESET_CONTROLLER
 	select PHY_MTK_UFS
@@ -85,6 +87,17 @@ config SCSI_UFS_MEDIATEK
 	  Select this if you have UFS controller on Mediatek chipset.
 
 	  If unsure, say N.
+
+config SCSI_UFS_MEDIATEK_XIAOMI
+	tristate "Xiaomi vendor MediaTek UFS host"
+	depends on SCSI_UFSHCD_PLATFORM && ARCH_MEDIATEK
+	depends on PM
+	depends on RESET_CONTROLLER
+	select PHY_MTK_UFS
+	help
+	  Build Xiaomi's baseline MediaTek UFS host implementation against the
+	  current UFS core and platform helper. The host is isolated from the
+	  upstream MediaTek host to prevent both drivers matching the same node.
 
 config SCSI_UFS_HISI
 	tristate "Hisilicon specific hooks to UFS controller platform driver"

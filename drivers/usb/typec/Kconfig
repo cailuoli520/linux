@@ -100,6 +100,14 @@ config TYPEC_STUSB160X
 	  If you choose to build this driver as a dynamically linked module, the
 	  module will be called stusb160x.ko.
 
+config TYPEC_FUSB303
+	tristate "ON Semiconductor FUSB303 Type-C CC controller"
+	depends on I2C && USB_ROLE_SWITCH
+	select REGMAP_I2C
+	help
+	  Handle cable attachment on FUSB303 ports using the standard USB
+	  role switch. Currently only sink/peripheral ports are supported.
+
 config TYPEC_WUSB3801
 	tristate "Willsemi WUSB3801 Type-C port controller driver"
 	depends on I2C

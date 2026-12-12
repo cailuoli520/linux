@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/wifi-mt6789/include/mt-plat
+ccflags-y += -I$(srctree)/drivers/misc/mediatek/wifi-mt6789/connadp/common
+ccflags-y += -I$(srctree)/drivers/mmc/core
+
+obj-$(CONFIG_MTK_MT6789_WIFI) += connadp.o
+connadp-y := common/connectivity_build_in_adapter.o common/wmt_build_in_adapter.o

@@ -3267,14 +3267,17 @@ EXPORT_SYMBOL(cmdq_sec_helper_set_fp);
 int cmdq_helper_init(void)
 {
 	cmdq_msg("%s enter", __func__);
+	cmdq_msg("%s gce_in_vcp=%d", __func__, gce_in_vcp);
 	mutex_init(&vcp.vcp_mutex);
 	if (gce_in_vcp)
 		vcp.mminfra_base = ioremap(MMINFRA_BASE, 0x1000);
 
 	timer_setup(&vcp.vcp_timer, cmdq_vcp_off, 0);
 	INIT_WORK(&vcp.vcp_work, cmdq_vcp_off_work);
+	cmdq_msg("%s creating vcp workqueue", __func__);
 	vcp.vcp_wq = create_singlethread_workqueue(
 		"cmdq_vcp_power_handler");
+	cmdq_msg("%s workqueue=%p exit", __func__, vcp.vcp_wq);
 	return 0;
 }
 EXPORT_SYMBOL(cmdq_helper_init);

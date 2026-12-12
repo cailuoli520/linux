@@ -12,6 +12,7 @@
 /dts-v1/;
 
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/pinctrl/mt65xx.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/regulator/mediatek,mt6397-regulator.h>
 #include "mt6789.dtsi"
@@ -31,7 +32,7 @@
 	chosen {
 		stdout-path = "serial0:921600n1";
 		/* console=tty0 for fbcon, console=ttyS0 for UART serial */
-		bootargs = "console=tty0 console=ttyS0,921600n1 loglevel=7 g_serial.use_acm=1";
+		bootargs = "console=tty0 console=ttyS0,921600n1 consoleblank=0 loglevel=8 initcall_debug=1 panic=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused dyndbg=\"file mtk-pmic-wrap.c +p; func __driver_probe_device +p; func really_probe +p; func call_driver_probe +p; func driver_bound +p\"";
 	};
 
 	memory@40000000 {
@@ -144,23 +145,13 @@
 		};
 
 		/*
-		 * LK scanout buffer (mblock-14, 0xfe2c3000 + 0x1d3c000) is
-		 * intentionally NOT declared here: a reserved-memory node (with
-		 * or without no-map) either conflicts with simpledrm's
-		 * request_mem_region (-ENOMEM) or breaks its ioremap path
-		 * (pte=0 oops). Leaving it unreserved only risks the LK logo
-		 * pixels until simpledrm takes over ~1-2s into boot.
-		 */
-
-		/*
-		 * LK scanout buffer (mblock-14). Kept as a MAPPED reservation:
-		 * - no-map breaks memremap (pfn_valid false -> crash in memremap)
-		 * - full map makes request_mem_region conflict (-ENOMEM)
-		 * simpledrm (patched) uses devm_memremap(MEMREMAP_WC), which
-		 * resolves via the linear alias for mapped-reserved regions.
+		 * LK scanout carveout, matching the yunluo UEFI memory map.
+		 * simplefb uses ioremap_wc(); exclude this region from the
+		 * normal RAM linear map so arm64 permits that mapping.
 		 */
 		framebuffer_reserved: framebuffer@fe2c3000 {
 			reg = <0x00 0xfe2c3000 0x00 0x1d3c000>;
+			no-map;
 			compatible = "mediatek,framebuffer";
 		};
 
@@ -723,11 +714,81 @@ ecc-size     = <0>;
 	};
 };
 
+/* The board uses GPIO107 low to route D+/D- to the AP (SDP/CDP).
+ * It is a data mux, not the OTG VBUS enable.
+ */
+&pio {
+	usb_ap_pins: usb-ap-pins {
+		pins {
+			pinmux = <(MTK_PIN_NO(107) | 0)>;
+			output-low;
+		};
+	};
+
+	i2c0_usb_pins: i2c0-usb-pins {
+		pins {
+			pinmux = <(MTK_PIN_NO(130) | 1)>, <(MTK_PIN_NO(131) | 1)>;
+		};
+	};
+
+	i2c5_usb_pins: i2c5-usb-pins {
+		pins {
+			pinmux = <(MTK_PIN_NO(140) | 1)>, <(MTK_PIN_NO(141) | 1)>;
+		};
+	};
+};
+
+&btif {
+	status = "okay";
+};
+
+&consys {
+	memory-region = <&consys_emi_reserved>;
+	pmic = <&pmic>;
+	vcn18-supply = <&mt6366_vcn18_reg>;
+	vcn28-supply = <&mt6366_vcn28_reg>;
+	vcn33_bt-supply = <&mt6366_vcn33_reg>;
+	vcn33_wifi-supply = <&mt6366_vcn33_reg>;
+	status = "okay";
+};
+
+&wifi {
+	/* MT6631 A-die uses the 1d firmware variant. */
+	flavor_bin = "d";
+	memory-region = <&wifi_reserved>;
+	status = "okay";
+};
+
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_usb_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5_usb_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+};
+
 &usb2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&usb_ap_pins>;
 	status = "okay";
 
 	dr_mode = "peripheral";
 	maximum-speed = "high-speed";
+};
+
+/* Yunluo board overrides, identical for peripheral and host. */
+&u2port0 {
+	mediatek,eye-vrt = <7>;
+	mediatek,eye-term = <4>;
+	mediatek,discth = <15>;
+	/* Vendor rev6 is ACR6[31:30], upstream pre-emphasis. */
+	mediatek,pre-emphasis = <3>;
 };
 
 &u2phy {

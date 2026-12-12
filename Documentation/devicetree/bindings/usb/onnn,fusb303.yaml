@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/usb/onnn,fusb303.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: onsemi FUSB303 USB Type-C CC controller
+
+maintainers:
+  - Linux USB Mailing List <linux-usb@vger.kernel.org>
+
+properties:
+  compatible:
+    const: onnn,fusb303
+  reg:
+    maxItems: 1
+  interrupts:
+    maxItems: 1
+  connector:
+    $ref: ../connector/usb-connector.yaml#
+    type: object
+    unevaluatedProperties: false
+    properties:
+      compatible:
+        const: usb-c-connector
+    required:
+      - power-role
+      - data-role
+      - pd-disable
+      - port
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - connector
+
+additionalProperties: false
