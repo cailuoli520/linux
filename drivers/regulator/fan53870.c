@@ -27,8 +27,6 @@
 #define fan53870_debug(reg, message, ...) \
         pr_debug("%s: " message, (reg)->rdesc.name, ##__VA_ARGS__)
 
-#define FAN53870_SLAVE_ADDR   0x6A
-
 #define FAN53870_REG_PID      0x00
 #define FAN53870_REG_RID      0x01
 #define FAN53870_REG_IOUT     0x02
@@ -422,8 +420,6 @@ static int fan53870_regulator_probe(struct i2c_client *client)
 	int rc = 0;
 	unsigned int val = 0;
 	struct regmap *regmap;
-
-	client->addr =  (FAN53870_SLAVE_ADDR >> 1);
 
 	/* mainline port: the chip's VIN rail (mt6368_vio28) is enabled by the
 	 * kernel later in boot than this i2c client probes; hold the probe

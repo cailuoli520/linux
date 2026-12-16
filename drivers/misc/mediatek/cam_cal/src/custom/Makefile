@@ -54,6 +54,11 @@ BUILD_PROJECT_NAME := plato
 endif
 
 KERNEL_CAM_CAL_SRC := $(notdir $(wildcard $(CAM_CAL_CUSTOM_SRC_LAYOUT_PATH)/$(BUILD_PROJECT_NAME)*.c))
+ifeq ($(BUILD_PROJECT_NAME),pearl)
+subdir-ccflags-y += -DPEARL_CAM
+# The Pearl S5K4H7 module uses its vendor name instead of the project prefix.
+KERNEL_CAM_CAL_SRC += pearls5k4h7_mtk_eeprom.c
+endif
 KERNEL_CAM_CAL_OBJ := $(addprefix layout/,$(patsubst %.c, %.o, $(KERNEL_CAM_CAL_SRC)))
 KERNEL_CAM_CAL := $(basename $(KERNEL_CAM_CAL_SRC))
 CAM_CAL_CONFIG_LIST := $(subst $(space),$(comma),$(foreach e,$(subst ",,$(KERNEL_CAM_CAL)),E($(e))))
