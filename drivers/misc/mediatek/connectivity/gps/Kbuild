@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-2.0
+# MT6895 uses the v050 L1/L5 data link and the built-in conninfra stack.
+gps_dl := $(src)/data_link
+conninfra := $(src)/../conninfra
+
+ccflags-y += -DCONFIG_MTK_WCN_ARM64 -DGPS_DL_HAS_CONNINFRA_DRV=1
+ccflags-y += -I$(conninfra)/drv_init/include
+ccflags-y += -I$(conninfra)/include -I$(conninfra)/debug_utility/metlog
+ccflags-y += -I$(gps_dl)/plat/v050 -I$(gps_dl)/plat/v050/inc
+ccflags-y += -I$(gps_dl)/plat/v050/hw/inc
+ccflags-y += -I$(gps_dl)/inc -I$(gps_dl)/linux/inc -I$(gps_dl)/link/inc
+ccflags-y += -I$(gps_dl)/lib/inc -I$(gps_dl)/hal/inc -I$(gps_dl)/hw/inc
+
+obj-$(CONFIG_MTK_GPS_SUPPORT) += gps_drv.o
+gps_drv-y := data_link/gps_dl_module.o \
+	data_link/gps_dl_context.o \
+	data_link/lib/gps_dl_dma_buf.o \
+	data_link/lib/gps_dl_lib_misc.o \
+	data_link/lib/gps_dl_hist_rec.o \
+	data_link/lib/gps_dl_hist_rec2.o \
+	data_link/lib/gps_dl_time_tick.o \
+	data_link/lib/gps_dl_name_list.o \
+	data_link/hw/gps_dl_hw_conn_infra.o \
+	data_link/hw/gps_dl_hw_semaphore.o \
+	data_link/hw/gps_dl_hw_bgf.o \
+	data_link/hw/gps_dl_hw_gps.o \
+	data_link/hw/gps_dl_hw_power_ctrl.o \
+	data_link/hw/gps_dl_hw_usrt_apb.o \
+	data_link/hw/gps_dl_hw_util.o \
+	data_link/hal/gps_dl_hal.o \
+	data_link/hal/gps_dl_hal_util.o \
+	data_link/hal/gps_dsp_fsm.o \
+	data_link/hal/gps_dl_power_ctrl.o \
+	data_link/hal/gps_dl_isr.o \
+	data_link/hal/gps_dl_dma.o \
+	data_link/hal/gps_dl_mcub.o \
+	data_link/hal/gps_dl_zbus.o \
+	data_link/hal/gps_dl_conn_infra.o \
+	data_link/hal/gps_dl_hal_met2_0.o \
+	data_link/link/gps_dl_link_event_proc.o \
+	data_link/link/gps_dl_link_hal_ctrl.o \
+	data_link/link/gps_dl_link_irq_ctrl.o \
+	data_link/link/gps_dl_link_state.o \
+	data_link/link/gps_dl_link_sync.o \
+	data_link/link/gps_dl_link_util.o \
+	data_link/link/gps_dl_subsys_reset.o \
+	data_link/gps_each_link.o \
+	data_link/linux/gps_data_link_devices.o \
+	data_link/linux/gps_each_device.o \
+	data_link/linux/gps_dl_linux.o \
+	data_link/linux/gps_dl_linux_plat_drv.o \
+	data_link/linux/gps_dl_linux_reserved_mem.o \
+	data_link/linux/gps_dl_emi.o \
+	data_link/linux/gps_dl_ctrld.o \
+	data_link/linux/gps_dl_procfs.o \
+	data_link/linux/gps_dl_osal.o \
+	data_link/plat/v050/gps_dl_hw_dep_bgf.o \
+	data_link/plat/v050/gps_dl_hw_dep_gps.o \
+	data_link/plat/v050/gps_dl_hw_dep_debug.o \
+	data_link/plat/v050/gps_dl_hw_dep_met2_0.o

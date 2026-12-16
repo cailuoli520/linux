@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0
+config MTK_CCCI_MAINLINE
+	bool "MediaTek MT6895 CCCI modem support"
+	depends on XIAOMI_PEARL && MTK_TINYSYS_SCP_SUPPORT && NET
+	help
+	  Start the Pearl cellular modem using the LK memory layout and
+	  connect the CCIF control channels and CCMNI network devices.
+
+config MTK_CCCI_MAINLINE_DATAPATH_HIF
+	tristate "MT6895 CLDMA and DPMAIF data interfaces"
+	depends on MTK_CCCI_MAINLINE
+	help
+	  Enable the data path used by the modem for packet traffic.
+	  Select Y for cellular data on Pearl.

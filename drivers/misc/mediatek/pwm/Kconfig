@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+config MTK_PWM
+	tristate "MediaTek MT6895 memory-mode PWM"
+	depends on ARCH_MEDIATEK && OF && HAS_DMA
+	depends on COMMON_CLK_MT6895_PERI_AO
+	select MFD_SYSCON
+	help
+	  Stream waveforms from memory using the MT6895 PWM v2 controller.
+	  The infrared transmitter uses this mode for hardware-timed pulses.

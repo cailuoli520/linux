@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+config MTK_IRTX_PWM_SUPPORT
+	tristate "MediaTek PWM infrared transmitter"
+	depends on RC_CORE && LIRC
+	depends on MTK_PWM
+	depends on PINCTRL && REGULATOR
+	help
+	  Send infrared pulse and space sequences via the LIRC interface
+	  using the MediaTek memory-mode PWM controller.

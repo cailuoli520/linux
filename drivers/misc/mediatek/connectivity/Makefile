@@ -9,6 +9,8 @@ obj-y += connfem/
 obj-$(CONFIG_MTK_BTIF) += bt/mt66xx/btif/
 obj-$(CONFIG_MTK_COMBO_WIFI) += wlan_adaptor/
 obj-$(CONFIG_MTK_COMBO_WIFI) += wlan_drv_gen4m/
+obj-$(CONFIG_MTK_GPS_SUPPORT) += gps/
+obj-$(CONFIG_MTK_FMRADIO) += fmradio/
 
 export CONFIG_MTK_COMBO_WIFI_HIF := axi
 export CONNAC_VER := 2_0

@@ -25,6 +25,9 @@
 /* Modem related SMC call */
 #define MTK_SIP_KERNEL_CCCI_CONTROL	MTK_SIP_SMC_CMD(0x505)
 
+/* TRNG request from the modem RPC service */
+#define MTK_SIP_KERNEL_GET_RND		MTK_SIP_SMC_CMD(0x26a)
+
 /* DVFSRC SMC calls */
 #define MTK_SIP_DVFSRC_VCOREFS_CONTROL	MTK_SIP_SMC_CMD(0x506)
 

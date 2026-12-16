@@ -971,6 +971,8 @@ static struct snd_soc_dai_link mt6895_mt6368_dai_links[] = {
 		.playback_only = 1,
 		SND_SOC_DAILINK_REG(playback9),
 	},
+#endif
+#if IS_ENABLED(CONFIG_MTK_FMRADIO)
 	{
 		.name = "Capture_2",
 		.stream_name = "Capture_2",
@@ -980,6 +982,8 @@ static struct snd_soc_dai_link mt6895_mt6368_dai_links[] = {
 		.capture_only = 1,
 		SND_SOC_DAILINK_REG(capture2),
 	},
+#endif
+#if 0
 	{
 		.name = "Capture_3",
 		.stream_name = "Capture_3",
@@ -1079,6 +1083,8 @@ static struct snd_soc_dai_link mt6895_mt6368_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(hostless_lpbk),
 	},
+#endif
+#if IS_ENABLED(CONFIG_MTK_FMRADIO)
 	{
 		.name = "Hostless_FM",
 		.stream_name = "Hostless_FM",
@@ -1088,6 +1094,8 @@ static struct snd_soc_dai_link mt6895_mt6368_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(hostless_fm),
 	},
+#endif
+#if 0
 	{
 		.name = "Hostless_Speech",
 		.stream_name = "Hostless_Speech",

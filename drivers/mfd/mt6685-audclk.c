@@ -15,6 +15,7 @@
  * DCXO external buffer control word for the XO_BBCK5 output that feeds
  * the MT6368 codec CLKSQ input.
  */
+#define MT6685_DCXO_EXTBUF4_CW0	0x79d
 #define MT6685_DCXO_EXTBUF5_CW0	0x79e
 
 #define XO_BBCK5_MODE_SFT		0
@@ -61,6 +62,17 @@ static int mt6685_audclk_probe(struct platform_device *pdev)
 
 	mutex_init(&clk->lock);
 	clk->dev = &pdev->dev;
+
+	/* Pearl routes the SN100U reference clock through XO_BBCK4. */
+	if (of_machine_is_compatible("xiaomi,pearl")) {
+		int ret = regmap_update_bits(clk->regmap, MT6685_DCXO_EXTBUF4_CW0,
+					     BIT(2), BIT(2));
+
+		if (ret)
+			dev_warn(&pdev->dev, "NFC reference clock failed: %d\n", ret);
+		else
+			usleep_range(400, 420);
+	}
 	dev_info(&pdev->dev, "%s done\n", __func__);
 	return 0;
 }
