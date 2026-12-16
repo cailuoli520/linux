@@ -125,6 +125,7 @@ struct xaga_cpm {
 	struct xaga_cp_policy policy;
 	struct power_supply *gauge;
 	bool auto_mode;
+	bool pearl;
 	/* set from the LK hwid sku stamped into the DT root by setup.c */
 	bool xagapro;
 	/* charge-pump divider: 2 (SC8551/SC8561 2:1) or 4 (SC8561 4:1) */
@@ -268,19 +269,28 @@ static int xaga_cpm_mt6375_sync(struct xaga_cpm *cpm, bool on)
 
 	if (on) {
 		p.intval = XAGA_MT6375_AICR;
-		power_supply_set_property(cpm->mt6375_psy,
-					  POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
-					  &p);
-		p.intval = 1;
+		if (cpm->pearl) {
+			int limit_ua;
+
+			/* A fixed contract after PPS may allow less than 3 A. */
+			ret = xaga_cpm_tcpm_get(cpm, POWER_SUPPLY_PROP_CURRENT_NOW,
+						&limit_ua);
+			if (ret)
+				return ret;
+			if (limit_ua < 100000)
+				return -EAGAIN;
+			p.intval = min(p.intval, limit_ua);
+		}
 		ret = power_supply_set_property(cpm->mt6375_psy,
-						POWER_SUPPLY_PROP_ONLINE, &p);
-	} else {
-		p.intval = 0;
-		ret = power_supply_set_property(cpm->mt6375_psy,
-						POWER_SUPPLY_PROP_ONLINE, &p);
+						POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+						&p);
+		if (ret && cpm->pearl)
+			return ret;
 	}
 
-	return ret;
+	p.intval = on;
+	return power_supply_set_property(cpm->mt6375_psy,
+					 POWER_SUPPLY_PROP_ONLINE, &p);
 }
 
 /* ------------------------------------------------------------------ */
@@ -333,6 +343,22 @@ static void xaga_cpm_keepalive_stop(struct xaga_cpm *cpm)
 /* closed-loop regulation                                             */
 /* ------------------------------------------------------------------ */
 
+/* Pearl ramps up slowly and tapers from 80% to the board top-off point. */
+static u32 pearl_cpm_fcc_limit(struct xaga_cpm *cpm, int soc, int temp)
+{
+	u32 limit = cpm->target_fcc_ua + XAGA_CPM_RAMP_UA;
+
+	if (soc >= (int)cpm->topoff_soc)
+		return 0;
+	if (soc > 80)
+		limit = min(limit, cpm->charge_fcc_ua * (cpm->topoff_soc - soc) /
+			    (cpm->topoff_soc - 80));
+	if (temp >= cpm->max_temp)
+		limit = min(limit, 2000000U);
+
+	return limit;
+}
+
 static void xaga_cpm_reg_work(struct work_struct *work)
 {
 	struct xaga_cpm *cpm = container_of(to_delayed_work(work),
@@ -363,10 +389,10 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 			cpm->master_on = false;
 			cpm->slave_on = false;
 		}
-		if (cpm->mt6375_stopped) {
+		/* On Pearl TCPM owns sink enable on the next attachment. */
+		if (cpm->mt6375_stopped && !cpm->pearl)
 			xaga_cpm_mt6375_sync(cpm, true);
-			cpm->mt6375_stopped = false;
-		}
+		cpm->mt6375_stopped = false;
 		cpm->pps_on = false;
 		cpm->pps_tried = false;
 		cpm->pps_retry_jiffies = 0;
@@ -421,8 +447,9 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 			cpm->slave_on = false;
 		}
 		if (cpm->mt6375_stopped) {
-			xaga_cpm_mt6375_sync(cpm, true);
-			cpm->mt6375_stopped = false;
+			/* Pearl may still be waiting for the new contract. */
+			if (!xaga_cpm_mt6375_sync(cpm, true) || !cpm->pearl)
+				cpm->mt6375_stopped = false;
 		}
 		goto resched;
 	}
@@ -460,7 +487,8 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 	}
 
 	if (!cpm->mt6375_stopped) {
-		xaga_cpm_mt6375_sync(cpm, false);
+		if (xaga_cpm_mt6375_sync(cpm, false) && cpm->pearl)
+			goto resched;
 		cpm->mt6375_stopped = true;
 	}
 	if (cpm->cp_auto) {
@@ -697,6 +725,7 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 
 	if (!cpm->topoff &&
 	    (soc >= (int)cpm->topoff_soc ||
+	     (cpm->pearl && vbat_mv >= fv_mv + 20) ||
 	     cpm->policy.taper ||
 	     (cpm->lowp && time_after(jiffies, cpm->lowp_jiffies +
 				      msecs_to_jiffies(XAGA_CPM_LOWP_MS))))) {
@@ -722,8 +751,8 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 			cpm->slave_on = false;
 		}
 		if (cpm->mt6375_stopped) {
-			xaga_cpm_mt6375_sync(cpm, true);
-			cpm->mt6375_stopped = false;
+			if (!xaga_cpm_mt6375_sync(cpm, true) || !cpm->pearl)
+				cpm->mt6375_stopped = false;
 		}
 		if (cpm->pps_on) {
 			xaga_cpm_tcpm_set(cpm, POWER_SUPPLY_PROP_ONLINE,
@@ -734,7 +763,11 @@ static void xaga_cpm_reg_work(struct work_struct *work)
 	}
 
 	/* vendor step/JEITA/thermal/FFC policy -> FCC target */
-	cpm->target_fcc_ua = cpm->policy.target_fcc_ma * 1000;
+	if (cpm->pearl)
+		cpm->target_fcc_ua = min_t(u32, cpm->policy.target_fcc_ma * 1000,
+					   pearl_cpm_fcc_limit(cpm, soc, temp));
+	else
+		cpm->target_fcc_ua = cpm->policy.target_fcc_ma * 1000;
 	/* debugfs 'target_fcc' remains a manual cap for bring-up tests */
 	if (cpm->charge_fcc_ua &&
 	    cpm->target_fcc_ua > cpm->charge_fcc_ua)
@@ -1425,6 +1458,7 @@ static int xaga_cpm_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	cpm->dev = dev;
+	cpm->pearl = of_device_is_compatible(dev->of_node, "xiaomi,pearl-cp-manager");
 	mutex_init(&cpm->lock);
 
 	/*
@@ -1439,7 +1473,7 @@ static int xaga_cpm_probe(struct platform_device *pdev)
 		of_property_read_string(of_root, "xiaomi,hwid-sku", &sku);
 		of_property_read_string(of_root, "xiaomi,hwid-country",
 					&country);
-		cpm->xagapro = sku && !strcmp(sku, "xagapro");
+		cpm->xagapro = !cpm->pearl && sku && !strcmp(sku, "xagapro");
 		/* probe can defer; announce the variant only once */
 		dev_info_once(dev, "board sku=%s country=%s%s\n",
 			      sku ?: "<unknown>", country ?: "<unknown>",
@@ -1616,6 +1650,7 @@ static void xaga_cpm_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id xaga_cpm_of_match[] = {
+	{ .compatible = "xiaomi,pearl-cp-manager" },
 	{ .compatible = "xiaomi,xaga-cp-manager" },
 	{}
 };

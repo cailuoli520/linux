@@ -2764,6 +2764,13 @@ static int mt6375_chg_apply_dt(struct mt6375_chg_data *ddata)
 				dp->name);
 			if (!dp->optional)
 				return ret;
+		} else if (dp->field == F_IAICR && ddata->tcpm_managed &&
+			   of_machine_is_compatible("xiaomi,pearl") &&
+			   device_property_present(ddata->dev, dp->name)) {
+			/* Keep the board limit until TCPM supplies a negotiated one. */
+			ddata->sink_limit_ua = M_TO_U(clamp(val,
+					mt6375_chg_ranges[F_IAICR].min,
+					mt6375_chg_ranges[F_IAICR].max));
 		}
 	}
 	return 0;
