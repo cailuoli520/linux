@@ -92,10 +92,20 @@ endif
 # for cleaning
 subdir- += vdso vdso32
 
-board-wrapper := $(if $(CONFIG_XIAOMI_RUBENS),rubens-dtb,xaga-dtb)
+obj-$(CONFIG_XIAOMI_PEARL) += pearl-early.o
+
+ifeq ($(CONFIG_XIAOMI_PEARL),y)
+xiaomi-board := pearl
+else ifeq ($(CONFIG_XIAOMI_RUBENS),y)
+xiaomi-board := rubens
+else
+xiaomi-board := xaga
+endif
+
+board-wrapper := $(xiaomi-board)-dtb
 obj-y += $(board-wrapper).o
 # Build a private copy via the standard DTC rules, including DTS dependencies.
 # This also keeps parallel Image and dtbs builds from writing the same file.
-board-dtb := $(if $(CONFIG_XIAOMI_RUBENS),rubens-board,xaga-board).dtb
+board-dtb := $(xiaomi-board)-board.dtb
 targets += $(board-dtb)
 $(obj)/$(board-wrapper).o: $(obj)/$(board-dtb)

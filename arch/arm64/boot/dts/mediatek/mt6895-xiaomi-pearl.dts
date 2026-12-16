@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-2.0 OR MIT
+/*
+ * Redmi Note 12T Pro (pearl, MT6896). The L16 panel, Novatek touch,
+ * FPC sensor, SCP sensor mounting and MT6375 USB wiring match Xaga.
+ */
+
+/dts-v1/;
+
+#include "mt6895-xiaomi-xaga.dts"
+#include "mt6895-pearl-camera.dtsi"
+
+/ {
+	model = "Xiaomi Redmi Note 12T Pro (pearl)";
+	compatible = "xiaomi,pearl", "mediatek,mt6895";
+
+	chosen {
+		/* CCCI expects the little-endian LK BOOT tag for a normal boot. */
+		atag,boot = [10 00 00 00 54 4f 4f 42 00 00 00 00 00 00 00 00];
+	};
+
+	reserved-memory {
+		/*
+		 * SSPM, GPUEB and the TEE occupy adjacent ranges on Pearl.
+		 * They cover the entire extra gap reserved on Xaga.
+		 */
+		/delete-node/ reserved@7c1f0000;
+
+		mblock-43-sspm_ap-shared {
+			reg = <0 0x7c0f0000 0 0x110000>;
+		};
+
+		mblock-38-me_GPUEB_SHARED {
+			reg = <0 0x7c200000 0 0x200000>;
+		};
+
+		mblock-46-tee-shm {
+			reg = <0x00 0x7c400000 0x00 0x400000>;
+			no-map;
+			compatible = "mediatek,tee-shm";
+		};
+
+		mblock-47-SPM-reserved {
+			reg = <0x00 0x77ff0000 0x00 0x10000>;
+			no-map;
+			compatible = "mediatek,SPM-reserved";
+		};
+
+		reserved@9f7ff000 {
+			compatible = "mediatek,debug_met_res-ram";
+		};
+
+		/*
+		 * LK rewrites the original log area at 0x48090000. Keep that
+		 * window reserved and put pstore in rank 0 on both RAM sizes.
+		 */
+		ramoops@1b0000000 {
+			compatible = "ramoops";
+			reg = <0x01 0xb0000000 0x00 0xe0000>;
+			record-size = <0x20000>;
+			console-size = <0x40000>;
+			pmsg-size = <0x10000>;
+			ecc-size = <16>;
+			no-map;
+		};
+	};
+
+	/* The built-in DTB uses the GPS EMI address reserved by mblock-42. */
+	gps: gps@18c00000 {
+		compatible = "mediatek,mt6895-gps";
+		reg = <0x00 0x18000000 0x00 0x100000>,
+		      <0x00 0x18c00000 0x00 0x100000>,
+		      <0x00 0x1c000000 0x00 0x4>,
+		      <0x00 0x1c805028 0x00 0x4>,
+		      <0x00 0x1c805030 0x00 0x4>,
+		      <0x00 0x1c8050cc 0x00 0x28>;
+		reg-names = "conn_infra_base", "conn_gps_base",
+			    "status_dummy_cr", "tia2_gps_on",
+			    "tia2_gps_rc_sel", "tia2_gps_debug";
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 528 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 529 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 530 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 531 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 532 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 533 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 534 IRQ_TYPE_LEVEL_HIGH 0>;
+		emi-connac-ver = <2>;
+		emi-addr = <0x7cf00000>;
+		emi-size = <0x100000>;
+		emi-alignment = <0x100000>;
+		emi-max-addr = <0x80000000>;
+		status = "okay";
+	};
+
+	fm: fm {
+		compatible = "mediatek,fm";
+		family-id = <0x6983>;
+		host-id = <0x6895>;
+		conn-id = <0x205>;
+		interrupts = <GIC_SPI 759 IRQ_TYPE_LEVEL_HIGH 0>;
+	};
+};
+
+&gpueb {
+	gpueb_mem_addr = <0 0x7c200000>;
+};
+
+&thermal_zones {
+	conninfra-thermal {
+		polling-delay = <0>;
+		polling-delay-passive = <0>;
+		thermal-sensors = <&consys>;
+	};
+};
+
+/* Only the SC8551 pair at 0x66 on I2C9 and I2C7 is populated. */
+&sc8561_master {
+	status = "disabled";
+};
+
+&sc8561_slave {
+	status = "disabled";
+};
+
+&xaga_cp_manager {
+	compatible = "xiaomi,pearl-cp-manager", "xiaomi,xaga-cp-manager";
+	constant-charge-voltage-ffc-microvolt = <4550000>;
+	topoff-soc-percent = <85>;
+	charge-fcc-microamp = <10000000>;
+
+	/delete-node/ xagapro;
+};
+
+&xaga_managed_charger {
+	/* Keep the 5 V fallback usable when the source cannot supply PPS. */
+	aicr = <1500>;
+};
+
+/* LK loads the modem before Linux. Keep its digital and RF rails on. */
+&mt6363 {
+	regulators {
+		mt6363_vbuck1: VBUCK1 {
+			regulator-compatible = "VBUCK1";
+			regulator-name = "mt6363_vbuck1";
+			regulator-min-microvolt = <300000>;
+			regulator-max-microvolt = <1193750>;
+			regulator-enable-ramp-delay = <180>;
+			regulator-allowed-modes = <0 1 2>;
+			regulator-always-on;
+		};
+
+		mt6363_vbuck6: VBUCK6 {
+			regulator-compatible = "VBUCK6";
+			regulator-name = "mt6363_vbuck6";
+			regulator-min-microvolt = <300000>;
+			regulator-max-microvolt = <1193750>;
+			regulator-enable-ramp-delay = <300>;
+			regulator-allowed-modes = <0 1 2>;
+			regulator-always-on;
+		};
+
+		mt6363_vsram_modem: VSRAM_MODEM {
+			regulator-compatible = "VSRAM_MODEM";
+			regulator-name = "mt6363_vsram_modem";
+			regulator-min-microvolt = <400000>;
+			regulator-max-microvolt = <1193750>;
+			regulator-enable-ramp-delay = <180>;
+			regulator-allowed-modes = <0 2>;
+			regulator-always-on;
+		};
+
+		mt6363_vsram_digrf: VSRAM_DIGRF {
+			regulator-compatible = "VSRAM_DIGRF";
+			regulator-name = "mt6363_vsram_digrf";
+			regulator-min-microvolt = <400000>;
+			regulator-max-microvolt = <1193750>;
+			regulator-enable-ramp-delay = <180>;
+			regulator-allowed-modes = <0 2>;
+			regulator-always-on;
+		};
+	};
+};
+
+&soc {
+	mddriver: mddriver@d124000 {
+		compatible = "mediatek,mddriver";
+		reg = <0x0d124000 0x2000>; /* MD L2 SRAM */
+		mediatek,mdhif_type = <6>;	/* CLDMA | DPMAIF */
+		mediatek,md_id = <0>;
+		mediatek,ap_plat_info = <6895>;
+		mediatek,md_generation = <6298>;
+		mediatek,offset_epon_md1 = <0x44 0x06>;
+		mediatek,cldma_capability = <14>;
+		mediatek,power_flow_config = <0x4>;
+		mediatek,srclken_o1 = <0>;
+		interrupts = <GIC_SPI 253 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 242 IRQ_TYPE_LEVEL_HIGH 0>;
+		power-domains = <&spm MT6895_POWER_DOMAIN_MD>;
+		ccci-infracfg = <&infracfg_ao>;
+		ccci-topckgen = <&topckgen>;
+		md_vmodem-supply = <&mt6363_vbuck6>;
+		md_vmodem = <800000 800000>;
+		md_vsram-supply = <&mt6363_vsram_modem>;
+		md_vsram = <800000 800000>;
+		md_vdigrf-supply = <&mt6363_vbuck1>;
+		md_vdigrf = <700000 700000>;
+	};
+
+	pericfg_ccif: pericfg@10003000 {
+		compatible = "mediatek,pericfg", "syscon";
+		reg = <0x10003000 0x1000>;
+	};
+
+	dpmaif: dpmaif@10014000 {
+		compatible = "mediatek,dpmaif";
+		reg = <0x10014000 0x1000>,
+		      <0x1022d000 0x1000>,
+		      <0x1022c000 0x1000>,
+		      <0x1022e000 0x1000>;
+		interrupts = <GIC_SPI 256 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 760 IRQ_TYPE_LEVEL_HIGH 0>;
+		mediatek,dpmaif_ver = <3>;
+		mediatek,dpmaif_cap = <0x00000004>;
+		clocks = <&infracfg_ao CLK_IFRAO_DPMAIF_MAIN>,
+			 <&infracfg_ao CLK_IFRAO_CLDMA_BCLK>,
+			 <&infracfg_ao CLK_IFRAO_RG_MMW_DPMAIF26M_CK>;
+		clock-names = "infra-dpmaif-clk",
+			      "infra-dpmaif-blk-clk",
+			      "infra-dpmaif-rg-mmw-clk";
+	};
+
+	ccifdriver: ccifdriver@10209000 {
+		compatible = "mediatek,ccci_ccif";
+		reg = <0x10209000 0x1000>,
+		      <0x1020a000 0x1000>;
+		mediatek,sram_size = <512>;
+		ccif-pericfg = <&pericfg_ccif>;
+		interrupts = <GIC_SPI 241 IRQ_TYPE_LEVEL_HIGH 0>,
+			     <GIC_SPI 242 IRQ_TYPE_LEVEL_HIGH 0>;
+		clocks = <&infracfg_ao CLK_IFRAO_CCIF_AP>,
+			 <&infracfg_ao CLK_IFRAO_CCIF_MD>,
+			 <&infracfg_ao CLK_IFRAO_CCIF1_AP>,
+			 <&infracfg_ao CLK_IFRAO_CCIF1_MD>,
+			 <&infracfg_ao CLK_IFRAO_CCIF4_MD>,
+			 <&infracfg_ao CLK_IFRAO_CCIF5_MD>;
+		clock-names = "infra-ccif-ap", "infra-ccif-md",
+			      "infra-ccif1-ap", "infra-ccif1-md",
+			      "infra-ccif4-md", "infra-ccif5-md";
+	};
+
+	/* CCIF2 carries the AP-to-SCP modem messages. */
+	ccci_scp: ccci_scp {
+		compatible = "mediatek,ccci_md_scp";
+		clocks = <&infracfg_ao CLK_IFRAO_CCIF2_AP>,
+			 <&infracfg_ao CLK_IFRAO_CCIF2_MD>;
+		clock-names = "infra-ccif2-ap", "infra-ccif2-md";
+	};
+
+	/* The modem queries both SIM descriptors and GPIOs during HS2. */
+	MD1_SIM1_HOT_PLUG_EINT {
+		compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
+		debounce = <0 10000>;
+		dedicated = <0 0>;
+		interrupt-parent = <&pio>;
+		interrupts = <0 IRQ_TYPE_LEVEL_LOW>;
+		sockettype = <0 0>;
+		src_pin = <0 1>;
+		status = "okay";
+	};
+
+	MD1_SIM2_HOT_PLUG_EINT {
+		compatible = "mediatek,md1_sim2_hot_plug_eint-eint";
+		debounce = <1 10000>;
+		dedicated = <1 0>;
+		interrupt-parent = <&pio>;
+		interrupts = <1 IRQ_TYPE_LEVEL_LOW>;
+		sockettype = <1 0>;
+		src_pin = <1 2>;
+		status = "okay";
+	};
+
+	/* RF set 2 is supported by the modem firmware shipped on Pearl. */
+	md_attr_node {
+		compatible = "mediatek,md_attr_node";
+		mediatek,md_product_name_model_id = <0x0f0f0f0f>;
+		mediatek,md_drdi_rf_set_idx = <0x2>;
+	};
+
+	gpio_usage_mapping: gpio_usage_mapping {
+		compatible = "mediatek,gpio_usage_mapping";
+		GPIO_SIM1_HOT_PLUG = <&pio 42 0>;
+		GPIO_SIM2_HOT_PLUG = <&pio 43 0>;
+		GPIO_SIM2_SCLK = <&pio 44 0>;
+		GPIO_SIM2_SRST = <&pio 45 0>;
+		GPIO_SIM2_SIO = <&pio 46 0>;
+		GPIO_SIM1_SIO = <&pio 47 0>;
+		GPIO_SIM1_SRST = <&pio 48 0>;
+		GPIO_SIM1_SCLK = <&pio 49 0>;
+	};
+
+	/* PWM channel 1 drives the infrared LED on GPIO120. */
+	pwm0: pwm@11008000 {
+		compatible = "mediatek,pwm";
+		reg = <0x11008000 0x1000>;
+		interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH 0>;
+		clocks = <&pericfg_ao CLK_PERAOP_0_PWM_FBCLK1>,
+			 <&pericfg_ao CLK_PERAOP_0_PWM_FBCLK2>,
+			 <&pericfg_ao CLK_PERAOP_0_PWM_FBCLK3>,
+			 <&pericfg_ao CLK_PERAOP_0_PWM_FBCLK4>,
+			 <&pericfg_ao CLK_PERAOP_0_PWM_HCLK>,
+			 <&pericfg_ao CLK_PERAOP_0_PWM_BCLK>;
+		clock-names = "PWM1-main", "PWM2-main", "PWM3-main",
+			      "PWM4-main", "PWM-HCLK-main", "PWM-main";
+		mediatek,pwm-topclk-ctl-reg = <0x20>;
+		mediatek,pwm-bclk-sw-ctrl-offset = <0x0c>;
+		mediatek,pwm1-bclk-sw-ctrl-offset = <0x14>;
+		mediatek,pwm2-bclk-sw-ctrl-offset = <0x12>;
+		mediatek,pwm3-bclk-sw-ctrl-offset = <0x10>;
+		mediatek,pwm4-bclk-sw-ctrl-offset = <0x0e>;
+		mediatek,pwm-clk-all-on-off;
+		mediatek,pwm-version = <0x02>;
+		pwmsrcclk = <&pericfg_ao>;
+	};
+
+	irtx_pwm: irtx_pwm {
+		compatible = "mediatek,irtx-pwm";
+		pwm_ch = <1>;
+		pwm_data_invert = <0>;
+		mediatek,pwm = <&pwm0>;
+		pwm-supply = <&mt6368_vio28>;
+		pinctrl-names = "irtx_gpio_led_default", "irtx_gpio_led_set";
+		pinctrl-0 = <&irtx_gpio_led_default>;
+		pinctrl-1 = <&irtx_gpio_led_set>;
+	};
+};
+
+&pio {
+	irtx_gpio_led_default: irtx-gpio-led-default {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO120__FUNC_GPIO120>;
+			slew-rate = <1>;
+			bias-disable;
+			output-low;
+		};
+	};
+
+	irtx_gpio_led_set: irtx-gpio-led-set {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO120__FUNC_PWM_1>;
+			slew-rate = <1>;
+			output-high;
+		};
+	};
+
+	/* SN100U IRQ and the PMIC clock request line. */
+	nfc_default_pins: nfc-default-pins {
+		pins_cmd_dat {
+			pinmux = <PINMUX_GPIO143__FUNC_GPIO143>,
+				 <PINMUX_GPIO194__FUNC_SRCLKENAI0>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+};
+
+&i2c3 {
+	clock-frequency = <340000>;
+
+	nfc@28 {
+		/* Use an edge IRQ since the line also idles high without power. */
+		interrupts = <143 IRQ_TYPE_EDGE_RISING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_default_pins>;
+	};
+};

@@ -60,6 +60,8 @@
 #include <asm/xen/hypervisor.h>
 #include <asm/mmu_context.h>
 
+#include "pearl-early.h"
+
 /*
  * XAGA boot-stage markers (legacy wrapper): the printk mirror now lives in
  * drivers/misc/xaga-marker-writer.c, armed at the head of setup_arch into the
@@ -327,6 +329,8 @@ static int __init xaga_i2c_power_on(void)
 			pr_info("XAGA-I2C: i2c1 imps CG STA=%#x\n",
 				readl(imps + 0xE00));
 			writel(BIT(0), imps + 0xE04);	/* CLR -> ENABLE i2c1 */
+			if (IS_ENABLED(CONFIG_XIAOMI_PEARL))
+				writel(BIT(2), imps + 0xE04); /* I2C3 for NFC */
 			pr_info("XAGA-I2C: i2c1 imps CG STA after=%#x (want bit0=0)\n",
 				readl(imps + 0xE00));
 			iounmap(imps);
@@ -416,6 +420,11 @@ static int __init xaga_i2c_power_on(void)
 		v = readl(gpio + 0x400);
 		writel((v & ~0xf0000) | (1 << 16), gpio + 0x400);	/* GPIO132=SDA9 */
 		pr_info("XAGA-I2C: gpio131/132 mode reg=%#x\n", readl(gpio + 0x400));
+		if (IS_ENABLED(CONFIG_XIAOMI_PEARL)) {
+			/* GPIO129/130 select SCL3/SDA3 in mode 1. */
+			v = readl(gpio + 0x400);
+			writel((v & ~GENMASK(11, 4)) | 0x110, gpio + 0x400);
+		}
 		iounmap(gpio);
 	} else {
 		pr_err("XAGA-I2C: gpio ioremap failed\n");
@@ -893,12 +902,15 @@ u64 cpu_logical_map(unsigned int cpu)
 	return __cpu_logical_map[cpu];
 }
 
-/*
- * The board DTB embedded at link time: rubens with CONFIG_XIAOMI_RUBENS, the
- * legacy xaga tree otherwise. The assembly wrapper keeps the selected DTB
- * in permanent read-only storage.
- */
-#if IS_ENABLED(CONFIG_XIAOMI_RUBENS)
+/* The assembly wrapper keeps the selected board DTB in permanent rodata. */
+#if IS_ENABLED(CONFIG_XIAOMI_PEARL)
+extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_pearl_dtb_start[];
+extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_pearl_dtb_end[];
+#define BOARD_DTB_LOG_TAG	"PEARL"
+#define BOARD_DTB_NAME		"mt6895-xiaomi-pearl.dtb"
+#define BOARD_DTB_START		_binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_pearl_dtb_start
+#define BOARD_DTB_END		_binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_pearl_dtb_end
+#elif IS_ENABLED(CONFIG_XIAOMI_RUBENS)
 extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_rubens_dtb_start[];
 extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_rubens_dtb_end[];
 #define BOARD_DTB_LOG_TAG	"RUBENS"
@@ -991,6 +1003,9 @@ static void __init xaga_parse_hwid(const char *cmdline)
 
 static const char * __init xaga_model_name(void)
 {
+	if (IS_ENABLED(CONFIG_XIAOMI_PEARL))
+		return of_flat_dt_get_machine_name();
+
 	if (!strcmp(xaga_hwid_sku, "xaga")) {
 		if (!strcmp(xaga_hwid_country, "CN"))
 			return "Redmi Note 11T Pro";
@@ -1111,7 +1126,8 @@ static void __init xaga_override_model(void)
 				xaga_devinfo_words);
 	}
 
-	xaga_disable_wrong_pumps(new_fdt);
+	if (!IS_ENABLED(CONFIG_XIAOMI_PEARL))
+		xaga_disable_wrong_pumps(new_fdt);
 
 	initial_boot_params = new_fdt;
 	initial_boot_params_pa = __pa(new_fdt);
@@ -1164,6 +1180,8 @@ static void __init xaga_capture_lk_ramoops(const char *cmdline)
 
 void __init __no_sanitize_address setup_arch(char **cmdline_p)
 {
+	void *lk_fdt;
+
 	setup_initial_init_mm(_text, _etext, _edata, _end);
 
 	*cmdline_p = boot_command_line;
@@ -1180,7 +1198,8 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	setup_machine_fdt(__fdt_pointer);
 
 	/* Save LK's LVTS calibration blob before we replace its FDT below. */
-	xaga_capture_lk_devinfo(initial_boot_params);
+	lk_fdt = initial_boot_params;
+	xaga_capture_lk_devinfo(lk_fdt);
 
 	/* boot_command_line now holds LK's /chosen/bootargs, before we swap in
 	 * our embedded FDT below and re-read our own. Print it so we can see
@@ -1188,12 +1207,13 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * to keep. */
 	pr_info("%s-LK-CMDLINE: %s\n", BOARD_DTB_LOG_TAG, boot_command_line);
 	if (!IS_ENABLED(CONFIG_XIAOMI_RUBENS)) {
-		xaga_capture_lk_ramoops(boot_command_line);
+		if (!IS_ENABLED(CONFIG_XIAOMI_PEARL))
+			xaga_capture_lk_ramoops(boot_command_line);
 		xaga_parse_hwid(boot_command_line);
 	}
 
 	/*
-	 * XAGA/RUBENS: override the FDT LK handed us (its Android DT) with our
+	 * Override the FDT LK handed us (its Android DT) with our
 	 * own embedded board DTB (BOARD_DTB_NAME). Doing this right after
 	 * setup_machine_fdt() (which already consumed /chosen bootargs and
 	 * /memory from LK's FDT into memblock) means EVERYTHING that follows
@@ -1218,6 +1238,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		 * is built later in start_kernel, so this propagates everywhere.
 		 */
 		early_init_dt_scan_chosen(boot_command_line);
+		/* Pearl uses its DT ramoops node. LK rewrites the old window. */
+		if (IS_ENABLED(CONFIG_XIAOMI_PEARL))
+			strlcat(boot_command_line, " ramoops.mem_size=0",
+				COMMAND_LINE_SIZE);
 		pr_info("%s-CMDLINE: %s\n", BOARD_DTB_LOG_TAG,
 			boot_command_line);
 
@@ -1306,6 +1330,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	}
 
 	arm64_memblock_init();
+
+	/* The LK fixmap is still live. Respect board reservations before paging. */
+	if (IS_ENABLED(CONFIG_XIAOMI_PEARL) && acpi_disabled)
+		pearl_early_init(lk_fdt);
 
 	paging_init();
 

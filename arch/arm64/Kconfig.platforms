@@ -196,6 +196,13 @@ config XIAOMI_RUBENS
 	  device tree instead of the xaga one. Enable this in the Rubens
 	  configuration fragment (arch/arm64/configs/rubens.config).
 
+config XIAOMI_PEARL
+	bool "Xiaomi Redmi Note 12T Pro (pearl) board"
+	depends on ARCH_MEDIATEK && !XIAOMI_RUBENS
+	help
+	  Embed the MT6895 device tree for the Xiaomi Redmi Note 12T Pro
+	  (pearl) and preserve its bootloader firmware and modem data.
+
 config ARCH_MESON
 	bool "Amlogic Platforms"
 	help
