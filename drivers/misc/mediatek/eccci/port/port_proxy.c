@@ -1383,13 +1383,16 @@ static inline int proxy_send_msg_to_md(struct port_proxy *proxy_p,
 	 * timeout), so that step is never reached. To verify by manual
 	 * injection whether "the MD is only missing this one step", open an
 	 * experimental gate during the HS2 stage. */
-	/* PEARL-CCISM-OFF: restore the vendor 5.10 original gating (CCCI_SYSTEM_TX
-	 * is allowed only in READY). PEARL-CCISM/PEARL-29 previously opened a
-	 * gate during BOOT_WAITING_FOR_HS2 to allow CCISM_SHM_INIT (0x119) /
-	 * SHM_INIT_DONE (0x11B) as an experiment to work around the SCP not
-	 * being READY; to verify whether that gating actually hurt the modem,
-	 * the vendor behavior is restored verbatim here first. */
-	if (ch == CCCI_SYSTEM_TX && md_state != READY)
+	/* PEARL-CCISM-OFF restored the vendor gate while the earlier gate
+	 * experiment was evaluated. Build 25 showed the 0x119 send was never
+	 * reached: pearl_scp_rbready arrives ~300us after the HS2
+	 * md_state_sync_work pass. Re-open the gate only for the two CCISM
+	 * messages in BOOT_WAITING_FOR_HS2 (the window where the MD needs
+	 * them) and leave every other CCCI_SYSTEM_TX message gated like the
+	 * vendor code. */
+	if (ch == CCCI_SYSTEM_TX && md_state != READY &&
+	    !((msg == CCISM_SHM_INIT || msg == CCISM_SHM_INIT_DONE) &&
+	      md_state == BOOT_WAITING_FOR_HS2))
 		return -CCCI_ERR_MD_NOT_READY;
 	if ((msg == CCISM_SHM_INIT || msg == CCISM_SHM_INIT_DONE ||
 		msg == C2K_CCISM_SHM_INIT ||

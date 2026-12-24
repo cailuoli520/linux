@@ -571,6 +571,19 @@ static void __maybe_unused ccci_scp_ipi_rx_work(struct work_struct *work)
 				CCCI_NORMAL_LOG(-1, FSM,
 					"PEARL-CCISMPUB130: SCP RBREADY seen, md_state=%d\n",
 					ccci_fsm_get_md_state(ipi_msg_ptr->md_id));
+
+				/* PEARL-CCISMPUB130: md_state_sync_work runs right after the 2->3
+				 * transition and checked pearl_scp_rbready before this RBREADY
+				 * report arrived (build 25: 11321786 vs 11352756). Re-run the
+				 * same state-sync work now that rbready is set so its HS2 block
+				 * can send its 0x119 (and schedule the 0x11B). */
+				if (ipi_msg_ptr->md_id == MD_SYS1 &&
+				    ccci_fsm_get_md_state(ipi_msg_ptr->md_id) ==
+					BOOT_WAITING_FOR_HS2) {
+					CCCI_NORMAL_LOG(-1, FSM,
+						"PEARL-CCISMPUB130: RBREADY after HS2 sync -> re-trigger md_state_sync_work\n");
+					schedule_work(&ccci_scp_ctl.scp_md_state_sync_work);
+				}
 				/* PEARL-SCPDT-80: proactively publish CCISM_SCP shared
 				 * memory to SCP the moment SCP is up, so MD can complete
 				 * its 0x119 CCISM_SHM_INIT (SCP side) instead of stalling
