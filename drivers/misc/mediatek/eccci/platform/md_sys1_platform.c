@@ -1442,21 +1442,23 @@ static void pearl_md_set_rat(void)
 		PEARL_MD_RAT_STR, rat_ret, rat_cap);
 }
 
-/* PEARL-205: 1 = kernel auto-starts the MD (default 0; started by the userspace owner) */
-unsigned int pearl_md_autostart;
+/* PEARL-205: 1 = kernel auto-starts the MD.  The Arch rootfs shipped with
+ * the port has no ccci/modem userspace owner, so default to kernel ownership.
+ * Set pearl_md_autostart=0 when using mtk-ccci-userspace or another owner. */
+unsigned int pearl_md_autostart = 1;
 module_param(pearl_md_autostart, uint, 0644);
-MODULE_PARM_DESC(pearl_md_autostart, "1=kernel auto-starts the MD (default 0, started by the owner)");
+MODULE_PARM_DESC(pearl_md_autostart, "1=kernel auto-starts the MD (default 1; set 0 with a userspace owner)");
 
 static void pearl_md_auto_start_fn(struct work_struct *work)
 {
 	/*
-	 * PEARL-205: do not start the MD by default. The mtk-ccci-userspace
-	 * owner handles "start MD -> wait for READY", a separate ownership model
-	 * mutually exclusive with kernel auto-start. It also does its own CCB
-	 * control page init, port opening, etc., so step aside here.
+	 * PEARL-205: kernel auto-start is the default because the Pearl rootfs
+	 * has no mtk-ccci-userspace owner.  An owner handles "start MD -> wait
+	 * for READY", its own CCB control page init, port opening, etc., so it
+	 * must set pearl_md_autostart=0 to take over.
 	 */
 	if (!pearl_md_autostart) {
-		pr_info("PEARL-205: kernel does not auto-start the MD (userspace owner handles it)\n");
+		pr_info("PEARL-205: kernel auto-start disabled (userspace owner handles the MD)\n");
 		return;
 	}
 	struct ccci_fsm_ctl *ctl = fsm_get_entity_by_md_id(0);

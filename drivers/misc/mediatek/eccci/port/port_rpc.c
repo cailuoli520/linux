@@ -7,6 +7,8 @@
 #include <linux/cdev.h>
 #include <linux/device.h>
 #include <linux/fs.h>
+#include <linux/blkdev.h>
+#include <linux/blk_types.h>
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 #include <linux/module.h>
@@ -638,10 +640,13 @@ static int ccci_rpc_remap_queue(int md_id, struct ccci_rpc_queue_mapping *remap)
 #define PEARL_AMMS_MAX_COPY_LEN	0x10000
 #define PEARL_AMMS_MD_NUM	2
 
-#define PEARL_MD1IMG_PATH	"/dev/disk/by-partlabel/md1img_a"
-/* PEARL-175: during an early insmod /dev/disk/by-partlabel/ does not exist yet
- * (udev has not run), so DRDI data loading failed and the MD asserted at
- * dmmgr_amms_v2.c:577. Switched to multiple paths + retries. */
+#define PEARL_MD1IMG_LABEL	"md1img_a"
+#define PEARL_NVRAM_LABEL	"nvram"
+/* PEARL-175: ccci is built in and probes before udev creates /dev nodes.  The
+ * kernel's own device namespace does not see the rootfs /dev after
+ * switch_root either, so look up the partition by its block-layer label and
+ * open it through bdev_file_open_by_dev().  Path fallbacks are retained for
+ * users who pass a custom device path. */
 static const char *pearl175_paths[] = {
 	"/dev/disk/by-partlabel/md1img_a",
 	"/dev/sdb24",
@@ -649,15 +654,50 @@ static const char *pearl175_paths[] = {
 	"/dev/disk/by-name/md1img_a",
 };
 
+static int pearl_match_part_by_label(struct device *dev, const void *data)
+{
+	struct block_device *bdev = dev_to_bdev(dev);
+	const char *label = data;
+
+	if (!bdev->bd_meta_info || strcmp(label, bdev->bd_meta_info->volname))
+		return 0;
+	return 1;
+}
+
+static struct file *pearl_open_part_by_label(const char *label)
+{
+	struct device *dev;
+	struct file *f;
+
+	dev = class_find_device(&block_class, NULL, label,
+				pearl_match_part_by_label);
+	if (!dev)
+		return ERR_PTR(-ENODEV);
+	f = bdev_file_open_by_dev(dev->devt, BLK_OPEN_READ, NULL, NULL);
+	put_device(dev);
+	return f;
+}
+
 static int pearl175_open_md1img(struct file **out)
 {
-	int i, ret = -ENOENT;
+	struct file *f;
+	int i, ret;
 
+	f = pearl_open_part_by_label(PEARL_MD1IMG_LABEL);
+	if (!IS_ERR(f)) {
+		pr_info("PEARL-175: md1img opened by block label %s\n",
+			PEARL_MD1IMG_LABEL);
+		*out = f;
+		return 0;
+	}
+	ret = PTR_ERR(f);
+	pr_info("PEARL-175: block label %s open failed %d, trying path fallbacks\n",
+		PEARL_MD1IMG_LABEL, ret);
 	for (i = 0; i < (int)ARRAY_SIZE(pearl175_paths); i++) {
-		struct file *f = filp_open(pearl175_paths[i], O_RDONLY | O_LARGEFILE, 0);
-
+		f = filp_open(pearl175_paths[i], O_RDONLY | O_LARGEFILE, 0);
 		if (!IS_ERR(f)) {
-			pr_info("PEARL-175: md1img opened successfully via %s\n", pearl175_paths[i]);
+			pr_info("PEARL-175: md1img opened via fallback %s\n",
+				pearl175_paths[i]);
 			*out = f;
 			return 0;
 		}
@@ -837,6 +877,23 @@ static void *pearl_nvram_data;
 static unsigned int pearl_nvram_data_len;
 static unsigned int pearl_nvram_done[PEARL_AMMS_MD_NUM];
 
+static struct file *pearl_open_nvram_src(void)
+{
+	struct file *f;
+
+	if (!strcmp(pearl_nvram_src, PEARL_NVRAM_SRC_DEFAULT)) {
+		f = pearl_open_part_by_label(PEARL_NVRAM_LABEL);
+		if (!IS_ERR(f)) {
+			pr_info("PEARL-AMMS: nvram opened by block label %s\n",
+				PEARL_NVRAM_LABEL);
+			return f;
+		}
+		pr_info("PEARL-AMMS: block label %s open failed %ld, trying %s\n",
+			PEARL_NVRAM_LABEL, PTR_ERR(f), pearl_nvram_src);
+	}
+	return filp_open(pearl_nvram_src, O_RDONLY | O_LARGEFILE, 0);
+}
+
 /* read the NVRAM source into memory at insmod time */
 static int pearl_nvram_load(void)
 {
@@ -847,7 +904,7 @@ static int pearl_nvram_load(void)
 
 	if (pearl_nvram_data)
 		return 0;
-	f = filp_open(pearl_nvram_src, O_RDONLY | O_LARGEFILE, 0);
+	f = pearl_open_nvram_src();
 	if (IS_ERR(f)) {
 		pr_err("PEARL-AMMS: open nvram src %s fail %ld\n",
 			pearl_nvram_src, PTR_ERR(f));
