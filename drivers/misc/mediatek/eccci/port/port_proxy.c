@@ -35,6 +35,7 @@
 #include "port_proxy.h"
 
 extern void pearl_mdlogrx_capture(struct sk_buff *skb, unsigned int hif_id);
+extern int pearl_fs_handle_rx(unsigned char md_id, const unsigned char *msg, unsigned int len);
 #include "port_udc.h"
 #define TAG PORT
 #define CCCI_DEV_NAME "ccci"
@@ -1383,16 +1384,13 @@ static inline int proxy_send_msg_to_md(struct port_proxy *proxy_p,
 	 * timeout), so that step is never reached. To verify by manual
 	 * injection whether "the MD is only missing this one step", open an
 	 * experimental gate during the HS2 stage. */
-	/* PEARL-CCISM-OFF restored the vendor gate while the earlier gate
-	 * experiment was evaluated. Build 25 showed the 0x119 send was never
-	 * reached: pearl_scp_rbready arrives ~300us after the HS2
-	 * md_state_sync_work pass. Re-open the gate only for the two CCISM
-	 * messages in BOOT_WAITING_FOR_HS2 (the window where the MD needs
-	 * them) and leave every other CCCI_SYSTEM_TX message gated like the
-	 * vendor code. */
-	if (ch == CCCI_SYSTEM_TX && md_state != READY &&
-	    !((msg == CCISM_SHM_INIT || msg == CCISM_SHM_INIT_DONE) &&
-	      md_state == BOOT_WAITING_FOR_HS2))
+	/* PEARL-CCISM-OFF: restore the vendor 5.10 original gating (CCCI_SYSTEM_TX
+	 * is allowed only in READY). PEARL-CCISM/PEARL-29 previously opened a
+	 * gate during BOOT_WAITING_FOR_HS2 to allow CCISM_SHM_INIT (0x119) /
+	 * SHM_INIT_DONE (0x11B) as an experiment to work around the SCP not
+	 * being READY; to verify whether that gating actually hurt the modem,
+	 * the vendor behavior is restored verbatim here first. */
+	if (ch == CCCI_SYSTEM_TX && md_state != READY)
 		return -CCCI_ERR_MD_NOT_READY;
 	if ((msg == CCISM_SHM_INIT || msg == CCISM_SHM_INIT_DONE ||
 		msg == C2K_CCISM_SHM_INIT ||
@@ -2102,6 +2100,19 @@ int ccci_port_recv_skb(int md_id, int hif_id, struct sk_buff *skb,
 	}
 	CHECK_MD_ID(md_id);
 	proxy_p = GET_PORT_PROXY(md_id);
+
+	/* PEARL: answer /dev/ccci_fs requests in the kernel when no userspace
+	 * owner is present.  Returning DROP makes CCIF advance the read pointer;
+	 * the caller does not free the skb on this path, so free it here.
+	 */
+	if (flag == NORMAL_DATA && skb != NULL &&
+	    skb->len >= sizeof(struct ccci_header) &&
+	    ((struct ccci_header *)skb->data)->channel == CCCI_FS_RX) {
+		if (pearl_fs_handle_rx(md_id, skb->data, skb->len) > 0) {
+			ccci_free_skb(skb);
+			return -CCCI_ERR_DROP_PACKET;
+		}
+	}
 
 	return proxy_dispatch_recv_skb(proxy_p, hif_id, skb, flag);
 }

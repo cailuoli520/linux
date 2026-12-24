@@ -479,7 +479,7 @@ int pearl179_ccb_init_all(int md_id)
 	for (i = 0; i < (int)ccb_configs_len; i++) {
 		struct port_t *s_port;
 		struct ccci_smem_port *smem_port;
-		int uid = ccb_configs[i].user_id + SMEM_USER_CCB_START;
+		int uid = ccb_configs[i].user_id;
 
 		if (uid > SMEM_USER_CCB_END)
 			continue;

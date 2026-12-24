@@ -1492,6 +1492,13 @@ static void pearl_md_auto_start_fn(struct work_struct *work)
 			pearl176_drdi_ready(), w * 50);
 	}
 
+	/* PEARL-177: CCB/FS ports must be ready before MD START. */
+	{
+		extern void pearl177_open_ports_early(void);
+
+		pearl177_open_ports_early();
+		CCCI_ERROR_LOG(0, TAG, "PEARL-177: CCB ports opened before MD START\n");
+	}
 	/* PEARL-179: kernel performs CCB init on behalf of ccci_mdinit (state=CCB_USER_OK) */
 	{
 		extern int pearl179_ccb_init_all(int md_id);

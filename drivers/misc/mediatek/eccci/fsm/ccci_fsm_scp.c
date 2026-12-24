@@ -331,7 +331,6 @@ static int scp_set_clk_cg(unsigned int on)
 extern int pearl_ccism_force_init(void); /* PEARL-SCPDT-80 fwd */
 
 static unsigned int pearl_ccism_11b_sent;
-static unsigned int pearl_ccism_119_sent;
 /* PEARL-CCISMPUB130: whether the SCP has reported RBREADY (it may do so before the MD powers on) */
 static unsigned int pearl_scp_rbready;
 static void pearl_ccism_11b_port_fn(struct work_struct *work);
@@ -373,9 +372,10 @@ static void pearl_ccism_11b_port_fn(struct work_struct *work)
 
 	if (pearl_ccism_11b_sent)
 		return;
-	ret = md_ccif_send_sram_msg(MD_SYS1, CCISM_SHM_INIT_DONE);
+	ret = ccci_port_send_msg_to_md(MD_SYS1, CCCI_SYSTEM_TX,
+		CCISM_SHM_INIT_DONE, 0, 1);
 	CCCI_NORMAL_LOG(-1, FSM,
-		"PEARL-CCISMPUB130: delayed 0x11B via SRAM ret=%d md_state=%d\n",
+		"PEARL-CCISMPUB130: delayed 0x11B ret=%d md_state=%d\n",
 		ret, ccci_fsm_get_md_state(MD_SYS1));
 	if (ret >= 0)
 		pearl_ccism_11b_sent = 1;
@@ -477,21 +477,17 @@ static void ccci_scp_md_state_sync_work(struct work_struct *work)
 				pearl_scp_ipi_register_now("auto:md_hs2");
 			}
 		}
-		/* PEARL-CCISMPUB130: when the SCP has reported RBREADY, send
-		 * 0x119 CCISM_SHM_INIT in the HS2 window after the MD really powers
-		 * on, then 0x11B 800ms later. build 26 proved the normal queue0
-		 * path cannot carry it: the first send set CCIF ch0 BUSY and all
-		 * later sends were dropped as "CCIF ch 0 busy -> DROPPED". The
-		 * HS1 control message (0x5555FFFF) and data use H2D_SRAM, so go
-		 * over that channel (md_ccif_send_sram_msg). */
+		/* PEARL-CCISMPUB130: when the SCP has reported RBREADY, re-send the
+		 * vendor step (0x11B INIT_DONE) in the HS2 window after the MD really
+		 * powers on. The gating allows it by then (the PEARL-CCISM exception
+		 * in port_proxy.c). */
 		if (scp_ctl->md_id == MD_SYS1 && pearl_scp_rbready &&
-		    !pearl_ccism_11b_sent && !pearl_ccism_119_sent) {
-			int r130 = md_ccif_send_sram_msg(MD_SYS1, CCISM_SHM_INIT);
+		    !pearl_ccism_11b_sent) {
+			int r130 = ccci_port_send_msg_to_md(MD_SYS1,
+				CCCI_SYSTEM_TX, CCISM_SHM_INIT, 0, 1);
 
 			CCCI_NORMAL_LOG(-1, FSM,
-				"PEARL-CCISMPUB130: sending 0x119 in the HS2 window via SRAM ret=%d\n", r130);
-			if (r130 >= 0)
-				pearl_ccism_119_sent = 1;
+				"PEARL-CCISMPUB130: sending 0x119 in the HS2 window ret=%d\n", r130);
 			/* re-send 0x11B 800ms later (give the MD a chance to reply 0x11A) */
 			schedule_delayed_work(&pearl_ccism_11b_port_work,
 				msecs_to_jiffies(800));
@@ -575,19 +571,6 @@ static void __maybe_unused ccci_scp_ipi_rx_work(struct work_struct *work)
 				CCCI_NORMAL_LOG(-1, FSM,
 					"PEARL-CCISMPUB130: SCP RBREADY seen, md_state=%d\n",
 					ccci_fsm_get_md_state(ipi_msg_ptr->md_id));
-
-				/* PEARL-CCISMPUB130: md_state_sync_work runs right after the 2->3
-				 * transition and checked pearl_scp_rbready before this RBREADY
-				 * report arrived (build 25: 11321786 vs 11352756). Re-run the
-				 * same state-sync work now that rbready is set so its HS2 block
-				 * can send its 0x119 (and schedule the 0x11B). */
-				if (ipi_msg_ptr->md_id == MD_SYS1 &&
-				    ccci_fsm_get_md_state(ipi_msg_ptr->md_id) ==
-					BOOT_WAITING_FOR_HS2) {
-					CCCI_NORMAL_LOG(-1, FSM,
-						"PEARL-CCISMPUB130: RBREADY after HS2 sync -> re-trigger md_state_sync_work\n");
-					schedule_work(&ccci_scp_ctl.scp_md_state_sync_work);
-				}
 				/* PEARL-SCPDT-80: proactively publish CCISM_SCP shared
 				 * memory to SCP the moment SCP is up, so MD can complete
 				 * its 0x119 CCISM_SHM_INIT (SCP side) instead of stalling
@@ -883,6 +866,49 @@ u32 pearl169_key_hi(void)
 	if (!hi)
 		hi = get_random_u32();
 	return hi;
+}
+
+/* ===== PEARL-173/177: open CCB and FS ports in the kernel for rootfs without a userspace owner ===== */
+extern int mtk_ccci_request_port(char *name);
+extern int mtk_ccci_open_port(int index);
+
+/* 1 = kernel opens the CCB/raw/FS ports before MD START (default 1 because the
+ * Arch Minimal rootfs has no mtk-ccci-userspace owner; set 0 with an owner). */
+unsigned int pearl173_open_ccb = 1;
+module_param(pearl173_open_ccb, uint, 0644);
+MODULE_PARM_DESC(pearl173_open_ccb, "1=kernel opens the CCB/raw ports (ccb_ctrl/dhl/md_monitor/meta/raw_dhl/fs)");
+
+static const char *pearl173_ports[] = {
+	"ccci_ccb_ctrl",
+	"ccci_ccb_dhl",
+	"ccci_ccb_md_monitor",
+	"ccci_ccb_meta",
+	"ccci_raw_dhl",
+	"ccci_fs",
+};
+
+static void pearl173_open_ports(void)
+{
+	int i;
+
+	if (!pearl173_open_ccb)
+		return;
+	for (i = 0; i < (int)ARRAY_SIZE(pearl173_ports); i++) {
+		int idx = mtk_ccci_request_port((char *)pearl173_ports[i]);
+		int ret = -1;
+
+		if (idx >= 0)
+			ret = mtk_ccci_open_port(idx);
+		CCCI_NORMAL_LOG(MD_SYS1, FSM,
+			"PEARL-173: open %s idx=%d ret=%d\n",
+			pearl173_ports[i], idx, ret);
+	}
+}
+
+/* PEARL-177: open the ports early, before MD START. */
+void pearl177_open_ports_early(void)
+{
+	pearl173_open_ports();
 }
 
 /* ===== PEARL-180: re-send CCISM SHM_INIT after the MD comes up (address/timing/mode all runtime-tunable) =====
